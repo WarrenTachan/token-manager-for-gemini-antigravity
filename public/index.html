@@ -37,7 +37,7 @@
               <span id="topStatusLabel">Standby</span>
             </span>
           </div>
-          <div class="brand-sub">AI Token Cockpit &amp; Multi-Provider Optimizer · Gemini · ChatGPT · Claude · DeepSeek</div>
+          <div class="brand-sub">AI Token Cockpit &amp; Multi-Provider Optimizer · Antigravity · Gemini · Claude · DeepSeek · Qwen · ChatGPT</div>
         </div>
       </div>
 
@@ -72,14 +72,54 @@
           </div>
 
           <div class="model-connect-wrap">
-            <span id="consoleModelBadge" class="model-auto-badge" title="Auto-synced with active Antigravity model">
-              <span class="model-auto-tag">AUTO</span>
-              <span id="consoleModelName">Antigravity</span>
-            </span>
-            <button id="modelConnectBtn" type="button" class="connect-pill is-connected" aria-pressed="true">
+            <select id="consoleModelSelect" class="model-select" aria-label="Select AI Model">
+              <optgroup label="Antigravity">
+                <option value="antigravity::antigravity-agent">Antigravity</option>
+              </optgroup>
+              <optgroup label="Google Gemini">
+                <option value="gemini::gemini-2.5-flash">Gemini 2.5 Flash</option>
+                <option value="gemini::gemini-2.5-pro">Gemini 2.5 Pro</option>
+              </optgroup>
+              <optgroup label="Anthropic Claude">
+                <option value="claude::claude-3-7-sonnet-latest">Claude 3.7 Sonnet</option>
+                <option value="claude::claude-3-5-haiku-latest">Claude 3.5 Haiku</option>
+              </optgroup>
+              <optgroup label="DeepSeek">
+                <option value="deepseek::deepseek-chat">DeepSeek-V3</option>
+                <option value="deepseek::deepseek-reasoner">DeepSeek-R1</option>
+              </optgroup>
+              <optgroup label="Alibaba Qwen">
+                <option value="qwen::qwen3-max">Qwen3 Max</option>
+                <option value="qwen::qwen-plus">Qwen Plus</option>
+                <option value="qwen::qwen3-coder-plus">Qwen3 Coder</option>
+              </optgroup>
+              <optgroup label="OpenAI ChatGPT">
+                <option value="openai::gpt-4o">GPT-4o</option>
+                <option value="openai::gpt-4o-mini">GPT-4o mini</option>
+              </optgroup>
+            </select>
+            <button id="modelConnectBtn" type="button" class="connect-pill is-connected" aria-pressed="true" title="Click to connect or disconnect the selected AI model">
               <span id="connectLed" class="led led-pulse" style="background:var(--emerald);color:var(--emerald);"></span>
               <span id="connectLabel">Connected</span>
             </button>
+          </div>
+        </div>
+
+        <!-- Live Model Connection Slide-Down Drawer (Real API Handshake; Key in RAM Only) -->
+        <div id="connectKeyDrawer" class="connect-drawer" aria-hidden="true">
+          <div class="connect-drawer-inner">
+            <form id="connectKeyForm" class="connect-drawer-box" autocomplete="off">
+              <div class="connect-drawer-head">
+                <strong id="connectDrawerTitle" style="font-size:12.5px;">Connect AI Model</strong>
+                <span class="num-metric" style="font-size:10.5px;color:var(--text-secondary);">Verified live · RAM only · Wiped on Disconnect</span>
+              </div>
+              <div class="connect-drawer-row">
+                <input id="connectApiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Paste provider API key to verify &amp; connect..." />
+                <button id="connectKeySubmitBtn" type="submit" class="btn btn-primary btn-sm">Verify &amp; Connect</button>
+                <button id="connectKeyCancelBtn" type="button" class="btn btn-secondary btn-sm">Cancel</button>
+              </div>
+              <div id="connectKeyError" class="connect-drawer-error hidden" role="alert"></div>
+            </form>
           </div>
         </div>
 
@@ -772,6 +812,7 @@
                   <option value="openai">OpenAI ChatGPT</option>
                   <option value="claude">Anthropic Claude</option>
                   <option value="deepseek">DeepSeek</option>
+                  <option value="qwen">Alibaba Qwen</option>
                 </select>
               </div>
               <div class="field">

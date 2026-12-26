@@ -24,9 +24,19 @@ import {
   evaluateBudget,
   executeGatewayCall,
   redactSensitiveOutput,
+  sanitizePlainObject,
   sanitizePromptBoundary,
   validateUntrustedGatewayInput,
+  validateUntrustedTelemetryInput,
 } from './src/core/providers.mjs';
+import {
+  connectProviderSession,
+  disconnectProviderSession,
+  getProviderApiKey,
+  isProviderConnected,
+  isProviderExplicitlyDisconnected,
+  trackProviderRequest,
+} from './src/core/connection-manager.mjs';
 import {
   loadLocalState,
   updateLocalState,
@@ -49,7 +59,7 @@ const __dirname = path.dirname(__filename);
 
 const ALLOWED_MODES = new Set(['warn', 'auto_boost', 'hard_stop']);
 const ALLOWED_PRESETS = new Set(['off', 'balanced', 'turbo', 'ultra_a2a']);
-const ALLOWED_PROVIDERS = new Set(['gemini', 'openai', 'claude', 'deepseek']);
+const ALLOWED_PROVIDERS = new Set(['gemini', 'openai', 'claude', 'deepseek', 'qwen']);
 
 function clampInt(raw, min, max) {
   const num = Number(raw);
@@ -71,6 +81,14 @@ function isLocalOrigin(originHeader) {
 const app = express();
 app.use(express.json({ limit: '2mb' }));
 
+// CWE-915 Defense-in-Depth: Strip prototype-pollution keys on all incoming JSON bodies
+app.use((req, _res, next) => {
+  if (req.body && typeof req.body === 'object') {
+    req.body = sanitizePlainObject(req.body);
+  }
+  next();
+});
+
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -89,7 +107,7 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, edition: 'free-local-first', version: '1.1.8' });
+  res.json({ ok: true, edition: 'free-local-first', version: '1.2.0' });
 });
 
 app.get('/api/providers', (_req, res) => {
@@ -306,20 +324,100 @@ app.post('/api/telemetry/modes', (req, res) => {
   }
 });
 
-app.post('/api/telemetry/connect', (req, res) => {
+app.post('/api/telemetry/connect', async (req, res) => {
   try {
     const body = req.body || {};
+    const requestedProvider =
+      typeof body.provider === 'string' &&
+      (body.provider === 'antigravity' || ALLOWED_PROVIDERS.has(body.provider))
+        ? body.provider
+        : null;
+    const requestedModel =
+      typeof body.model === 'string' && body.model.trim() ? body.model.trim().slice(0, 80) : null;
+    const action =
+      typeof body.action === 'string'
+        ? body.action
+        : body.isConnected === false
+          ? 'disconnect'
+          : body.isConnected === true
+            ? 'connect'
+            : 'select';
+
+    const current = loadLocalState().liveSession || {};
+    const targetProvider = requestedProvider || current.connectedProvider || 'antigravity';
+    const targetModel = requestedModel || (targetProvider === 'antigravity' ? 'antigravity-agent' : current.connectedModel || null);
+
+    if (action === 'disconnect') {
+      const disc = disconnectProviderSession(targetProvider);
+      const payload = updateLocalState((state) => {
+        const live = state.liveSession;
+        live.connectedProvider = targetProvider;
+        if (targetModel) live.connectedModel = targetModel;
+        live.isConnected = false;
+        live.agentSessions = {};
+        live.activeAgents = 0;
+        live.liveTokens = 0;
+        live.rawRequestTokens = 0;
+        live.boostedRequestTokens = 0;
+        live.lastReductionPct = 0;
+        live.latencyBeforeMs = 0;
+        live.latencyAfterMs = 0;
+        live.latencyMode = 'idle';
+        live.syncSource = body.syncSource === 'antigravity' ? 'antigravity' : 'web';
+        live.updatedAt = new Date().toISOString();
+        return buildLiveTelemetryPayload(state);
+      });
+      return res.json({ ...payload, abortedRequests: disc.abortedRequests });
+    }
+
+    if (action === 'connect') {
+      const headerKey = String(req.headers['x-provider-api-key'] || '').trim();
+      const bodyKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+      const verified = await connectProviderSession({
+        provider: targetProvider,
+        model: targetModel,
+        apiKey: headerKey || bodyKey,
+      });
+      if (!verified.ok) {
+        return res.status(verified.status || 400).json({
+          ok: false,
+          error: verified.error,
+          needsApiKey: Boolean(verified.needsApiKey),
+          provider: targetProvider,
+          model: targetModel,
+        });
+      }
+      const payload = updateLocalState((state) => {
+        const live = state.liveSession;
+        live.connectedProvider = verified.provider;
+        live.connectedModel = verified.model;
+        live.isConnected = true;
+        live.syncSource = body.syncSource === 'antigravity' ? 'antigravity' : 'web';
+        live.updatedAt = new Date().toISOString();
+        return buildLiveTelemetryPayload(state);
+      });
+      return res.json({ ...payload, verifiedLatencyMs: verified.latencyMs });
+    }
+
     const payload = updateLocalState((state) => {
       const live = state.liveSession;
-      if (typeof body.isConnected === 'boolean') live.isConnected = body.isConnected;
-      if (typeof body.provider === 'string' && (body.provider === 'antigravity' || ALLOWED_PROVIDERS.has(body.provider))) {
-        live.connectedProvider = body.provider;
-      }
-      if (typeof body.model === 'string' && body.model.trim()) {
-        live.connectedModel = body.model.trim().slice(0, 80);
-      }
-      if (!live.isConnected) {
+      live.connectedProvider = targetProvider;
+      if (targetModel) live.connectedModel = targetModel;
+      const connectedNow =
+        targetProvider === 'antigravity'
+          ? isProviderConnected('antigravity') && live.isConnected !== false
+          : isProviderConnected(targetProvider);
+      live.isConnected = connectedNow;
+      if (!connectedNow) {
+        live.agentSessions = {};
         live.activeAgents = 0;
+        live.liveTokens = 0;
+        live.rawRequestTokens = 0;
+        live.boostedRequestTokens = 0;
+        live.lastReductionPct = 0;
+        live.latencyBeforeMs = 0;
+        live.latencyAfterMs = 0;
+        live.latencyMode = 'idle';
       }
       live.syncSource = body.syncSource === 'antigravity' ? 'antigravity' : 'web';
       live.updatedAt = new Date().toISOString();
@@ -351,34 +449,37 @@ app.post('/api/telemetry/agents', (req, res) => {
       return res.json({ telemetry: cleared });
     }
 
-    const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 40_000) : '';
-    const activityText = typeof body.activityText === 'string' ? body.activityText.trim().slice(0, 40_000) : '';
-    const heartbeat = Boolean(body.heartbeat);
-    const boundary = sanitizePromptBoundary({ prompt });
-    if (boundary.securityFlags.length > 0) {
-      return res.status(400).json({ error: 'Blocked by OWASP-LLM01 prompt boundary policy.' });
-    }
-    const activityBoundary = activityText ? sanitizePromptBoundary({ prompt: activityText }) : { safeUser: '', securityFlags: [] };
-    if (activityBoundary.securityFlags.length > 0) {
-      return res.status(400).json({ error: 'Blocked by OWASP-LLM01 prompt boundary policy.' });
+    const validated = validateUntrustedTelemetryInput({
+      rawBody: body,
+      allowedProviders: ALLOWED_PROVIDERS,
+    });
+    if (!validated.ok) {
+      return res.status(validated.status).json({
+        error: validated.error,
+        securityFlags: validated.securityFlags,
+      });
     }
 
-    const mediaType = ['none', 'image', 'video'].includes(body.mediaType) ? body.mediaType : 'none';
-    const codeSnippet = typeof body.codeSnippet === 'string' ? body.codeSnippet.slice(0, 40_000) : '';
-    const status = ['running', 'completed', 'stopped'].includes(body.status) ? body.status : 'running';
+    const incomingProvider = validated.provider || 'antigravity';
+    if (isProviderExplicitlyDisconnected(incomingProvider)) {
+      return res.status(409).json({
+        disconnected: true,
+        error: `${incomingProvider} is disconnected in Token Manager. Click Connect to resume.`,
+      });
+    }
 
     const payload = updateLocalState((state) =>
       upsertAgentSession(state, {
-        agentId: body.agentId || `agent_${Date.now()}`,
-        title: body.title || 'AI Agent Worker',
-        prompt: boundary.safeUser,
-        activityText: activityBoundary.safeUser,
-        heartbeat,
-        mediaType,
-        codeSnippet,
-        status,
-        provider: body.provider === 'antigravity' || ALLOWED_PROVIDERS.has(body.provider) ? body.provider : null,
-        model: typeof body.model === 'string' ? body.model.slice(0, 80) : null,
+        agentId: validated.agentId,
+        title: validated.title,
+        prompt: validated.safePrompt,
+        activityText: validated.safeActivityText,
+        heartbeat: validated.heartbeat,
+        mediaType: validated.mediaType,
+        codeSnippet: validated.codeSnippet,
+        status: validated.status,
+        provider: validated.provider,
+        model: validated.model,
       })
     );
 
@@ -545,19 +646,35 @@ app.post('/api/gateway/chat', async (req, res) => {
     const currentState = loadLocalState();
     const serverBudget = currentState.projects?.[projectSlug] || null;
 
-    const apiKey = String(req.headers['x-provider-api-key'] || '').trim();
-    const result = await executeGatewayCall({
-      provider: validated.provider,
-      model: validated.model,
-      prompt: validated.safeUser,
-      systemPrompt: validated.serverSystemInstruction,
-      apiKey,
-      boosterPreset: validated.boosterPreset,
-      contentType: validated.contentType,
-      budget: serverBudget,
-      simulateIfNoKey: true,
-      privilegedToolsEnabled: false,
-    });
+    if (isProviderExplicitlyDisconnected(validated.provider)) {
+      return res.status(503).json({
+        disconnected: true,
+        error: `${validated.provider} is disconnected in Token Manager. Click Connect to resume.`,
+      });
+    }
+
+    const apiKey =
+      String(req.headers['x-provider-api-key'] || '').trim() ||
+      getProviderApiKey(validated.provider);
+    const tracked = trackProviderRequest(validated.provider);
+    let result;
+    try {
+      result = await executeGatewayCall({
+        provider: validated.provider,
+        model: validated.model,
+        prompt: validated.safeUser,
+        systemPrompt: validated.serverSystemInstruction,
+        apiKey,
+        boosterPreset: validated.boosterPreset,
+        contentType: validated.contentType,
+        budget: serverBudget,
+        simulateIfNoKey: true,
+        privilegedToolsEnabled: false,
+        signal: tracked.controller.signal,
+      });
+    } finally {
+      tracked.release();
+    }
 
     if (result.blocked) {
       return res.status(429).json(result);
@@ -613,6 +730,17 @@ app.post('/v1/chat/completions', async (req, res) => {
       provider = 'claude';
     } else if (/^deepseek-/i.test(rawModel)) {
       provider = 'deepseek';
+    } else if (/^qwen/i.test(rawModel)) {
+      provider = 'qwen';
+    }
+
+    if (isProviderExplicitlyDisconnected(provider)) {
+      return res.status(503).json({
+        error: {
+          message: `${provider} is disconnected in Token Manager. Click Connect to resume.`,
+          type: 'model_disconnected',
+        },
+      });
     }
 
     const rawSystemText = messages
@@ -638,22 +766,30 @@ app.post('/v1/chat/completions', async (req, res) => {
     }
 
     const authHeader = String(req.headers.authorization || '');
-    const apiKey =
+    const reqKey =
       String(req.headers['x-provider-api-key'] || '').trim() ||
       (authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '');
+    const apiKey = (reqKey === 'demo' ? '' : reqKey) || getProviderApiKey(provider);
     const reqPreset = String(req.headers['x-tm-booster'] || 'turbo');
     const boosterPreset = ALLOWED_PRESETS.has(reqPreset) ? reqPreset : 'turbo';
 
-    const result = await executeGatewayCall({
-      provider,
-      model,
-      prompt: boundary.safeUser,
-      systemPrompt: rawSystemText,
-      apiKey: apiKey === 'demo' ? '' : apiKey,
-      boosterPreset,
-      simulateIfNoKey: true,
-      privilegedToolsEnabled: false,
-    });
+    const tracked = trackProviderRequest(provider);
+    let result;
+    try {
+      result = await executeGatewayCall({
+        provider,
+        model,
+        prompt: boundary.safeUser,
+        systemPrompt: rawSystemText,
+        apiKey,
+        boosterPreset,
+        simulateIfNoKey: true,
+        privilegedToolsEnabled: false,
+        signal: tracked.controller.signal,
+      });
+    } finally {
+      tracked.release();
+    }
 
     if (result.blocked) {
       return res.status(429).json({ error: { message: result.reason, type: 'token_budget_exceeded' } });

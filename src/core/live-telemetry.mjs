@@ -9,6 +9,11 @@ import { runTokenBooster } from './booster.mjs';
 import { distillAgentCode, evaluateAgentTelemetry, RED_ALERT_TOKEN_THRESHOLD } from './agent-booster.mjs';
 import { runMediaBooster } from './media-booster.mjs';
 import { sanitizePromptBoundary } from './providers.mjs';
+import {
+  getConnectedProvidersList,
+  getConnectedSessionMeta,
+  isProviderConnected,
+} from './connection-manager.mjs';
 
 export function buildActiveModesList(modes) {
   const list = [];
@@ -286,6 +291,12 @@ export function buildLiveTelemetryPayload(state) {
   const avgSavedPct = totalRawAll > 0 ? Number(((totalSavedTokens / totalRawAll) * 100).toFixed(1)) : 0;
   const cacheRatePct = totalUsedTokens > 0 ? Number(Math.min(95, (totalCacheTokens / totalUsedTokens) * 100).toFixed(1)) : 0;
 
+  const providerConnected =
+    provider.id === 'antigravity'
+      ? live.isConnected !== false && isProviderConnected('antigravity')
+      : isProviderConnected(provider.id);
+  const sessionMeta = getConnectedSessionMeta(provider.id);
+
   return {
     ...telemetry,
     modes,
@@ -297,7 +308,11 @@ export function buildLiveTelemetryPayload(state) {
     connectedProviderName: provider.name,
     connectedModel: model.id,
     connectedModelName: model.name,
-    isConnected: live.isConnected !== false,
+    isConnected: providerConnected,
+    connectedProviders: getConnectedProvidersList().filter((p) =>
+      p === 'antigravity' ? live.isConnected !== false : true
+    ),
+    verifiedLatencyMs: sessionMeta?.verifiedLatencyMs ?? null,
     rawRequestTokens,
     boostedRequestTokens: liveTokens,
     lastReductionPct: exactReductionPct,

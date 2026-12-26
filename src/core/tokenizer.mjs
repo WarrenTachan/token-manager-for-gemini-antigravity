@@ -133,12 +133,57 @@ export const PROVIDER_CATALOG = {
       },
     ],
   },
+  qwen: {
+    id: 'qwen',
+    name: 'Alibaba Qwen',
+    badge: 'Qwen',
+    accent: '#8B5CF6',
+    baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+    cacheDiscountNote: 'Explicit & implicit DashScope prefix caching up to 80% off cached tokens',
+    models: [
+      {
+        id: 'qwen3-max',
+        name: 'Qwen3 Max',
+        tier: 'flagship',
+        contextWindow: 262144,
+        inputPer1M: 1.6,
+        cachedInputPer1M: 0.32,
+        outputPer1M: 6.4,
+        thaiMultiplier: 1.22,
+        avgTtftMs: 540,
+      },
+      {
+        id: 'qwen-plus',
+        name: 'Qwen Plus',
+        tier: 'balanced',
+        contextWindow: 131072,
+        inputPer1M: 0.4,
+        cachedInputPer1M: 0.08,
+        outputPer1M: 1.2,
+        thaiMultiplier: 1.22,
+        avgTtftMs: 380,
+      },
+      {
+        id: 'qwen3-coder-plus',
+        name: 'Qwen3 Coder Plus',
+        tier: 'fast',
+        contextWindow: 262144,
+        inputPer1M: 1.0,
+        cachedInputPer1M: 0.2,
+        outputPer1M: 5.0,
+        thaiMultiplier: 1.2,
+        avgTtftMs: 420,
+      },
+    ],
+  },
 };
 
 export const USD_TO_THB = 34.5;
 
 export function getModelSpec(providerId, modelId) {
-  const provider = PROVIDER_CATALOG[providerId] || PROVIDER_CATALOG.gemini;
+  const provider = Object.hasOwn(PROVIDER_CATALOG, providerId)
+    ? PROVIDER_CATALOG[providerId]
+    : PROVIDER_CATALOG.gemini;
   const model =
     provider.models.find((m) => m.id === modelId) || provider.models[0];
   return { provider, model };

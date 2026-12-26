@@ -84,6 +84,78 @@ export function sanitizePromptBoundary({ prompt = '', systemPrompt = '' } = {}) 
   };
 }
 
+export const FORBIDDEN_OBJECT_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  '__class__',
+  '__globals__',
+]);
+
+/**
+ * CWE-915 Defense-in-Depth:
+ * Recursively clones plain JSON objects onto null-prototype containers while stripping
+ * prototype-pollution keys (__proto__, constructor, prototype, __*).
+ */
+export function sanitizePlainObject(input, depth = 0) {
+  if (depth > 8 || input === null || typeof input !== 'object') return input;
+  if (Array.isArray(input)) {
+    return input.slice(0, 200).map((item) => sanitizePlainObject(item, depth + 1));
+  }
+  const clean = Object.create(null);
+  for (const [key, val] of Object.entries(input)) {
+    if (FORBIDDEN_OBJECT_KEYS.has(key) || key.startsWith('__')) continue;
+    clean[key] = sanitizePlainObject(val, depth + 1);
+  }
+  return clean;
+}
+
+/**
+ * Centralized OWASP-LLM01 validator for untrusted /api/telemetry/agents payloads.
+ * Strips control characters, enforces allowlists & strict length caps, and blocks
+ * indirect prompt-injection payloads before any state update occurs.
+ */
+export function validateUntrustedTelemetryInput({ rawBody = {}, allowedProviders }) {
+  const body = sanitizePlainObject(rawBody && typeof rawBody === 'object' ? rawBody : {});
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 40_000) : '';
+  const activityText = typeof body.activityText === 'string' ? body.activityText.trim().slice(0, 40_000) : '';
+  const codeSnippet = typeof body.codeSnippet === 'string' ? body.codeSnippet.slice(0, 40_000) : '';
+  const title = typeof body.title === 'string' ? body.title.trim().slice(0, 72) : 'AI Agent Worker';
+
+  const promptBoundary = sanitizePromptBoundary({ prompt });
+  if (promptBoundary.securityFlags.length > 0) {
+    return { ok: false, status: 400, error: 'Blocked by OWASP-LLM01 prompt boundary policy.', securityFlags: promptBoundary.securityFlags };
+  }
+  const activityBoundary = activityText ? sanitizePromptBoundary({ prompt: activityText }) : { safeUser: '', securityFlags: [] };
+  if (activityBoundary.securityFlags.length > 0) {
+    return { ok: false, status: 400, error: 'Blocked by OWASP-LLM01 prompt boundary policy.', securityFlags: activityBoundary.securityFlags };
+  }
+
+  const provider =
+    body.provider === 'antigravity' || (allowedProviders && allowedProviders.has(body.provider))
+      ? body.provider
+      : null;
+  const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim().slice(0, 80) : null;
+  const mediaType = ['none', 'image', 'video'].includes(body.mediaType) ? body.mediaType : 'none';
+  const status = ['running', 'completed', 'stopped'].includes(body.status) ? body.status : 'running';
+  const agentId = typeof body.agentId === 'string' && body.agentId.trim() ? body.agentId.trim().slice(0, 48) : `agent_${Date.now()}`;
+
+  return {
+    ok: true,
+    agentId,
+    title: title || 'AI Agent Worker',
+    safePrompt: promptBoundary.safeUser,
+    safeActivityText: activityBoundary.safeUser,
+    heartbeat: Boolean(body.heartbeat),
+    mediaType,
+    codeSnippet,
+    status,
+    provider,
+    model,
+    privilegedToolsEnabled: false,
+  };
+}
+
 /**
  * Single centralized validator for untrusted HTTP gateway payloads.
  * Enforces allowlisted providers/presets/system profiles, non-privileged no-tool mode,
@@ -95,7 +167,7 @@ export function validateUntrustedGatewayInput({
   allowedPresets,
   systemProfiles,
 }) {
-  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+  const body = sanitizePlainObject(rawBody && typeof rawBody === 'object' ? rawBody : {});
   const provider = allowedProviders.has(body.provider) ? body.provider : 'gemini';
   const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim().slice(0, 80) : null;
   const boosterPreset = allowedPresets.has(body.boosterPreset) ? body.boosterPreset : 'turbo';
@@ -132,6 +204,70 @@ export function validateUntrustedGatewayInput({
     safeUser: boundary.safeUser,
     privilegedToolsEnabled: false,
   };
+}
+
+/**
+ * Performs a real live API handshake against the selected AI provider using the supplied API key.
+ * Returns { ok: true, latencyMs } only when the upstream provider authenticates the key (HTTP 2xx).
+ * Never echoes the API key in responses or errors.
+ */
+export async function verifyProviderConnection({ provider = 'gemini', model = null, apiKey = '', timeoutMs = 6000 } = {}) {
+  const key = String(apiKey || '').trim();
+  if (!key) {
+    return { ok: false, status: 400, error: 'API key is required to verify live connection.' };
+  }
+  const { provider: providerSpec, model: modelSpec } = getModelSpec(provider, model);
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    let url = '';
+    let headers = {};
+    if (providerSpec.id === 'gemini') {
+      url = `${providerSpec.baseUrl}/models/${encodeURIComponent(modelSpec.id)}`;
+      headers = { 'x-goog-api-key': key };
+    } else if (providerSpec.id === 'claude') {
+      url = `${providerSpec.baseUrl}/models`;
+      headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01' };
+    } else {
+      // OpenAI, DeepSeek, and Alibaba Qwen (DashScope OpenAI-compatible mode)
+      url = `${providerSpec.baseUrl}/models`;
+      headers = { Authorization: `Bearer ${key}` };
+    }
+
+    const resp = await fetch(url, { method: 'GET', headers, signal: controller.signal });
+    const latencyMs = Date.now() - startedAt;
+    if (!resp.ok) {
+      let msg = `${providerSpec.name} returned HTTP ${resp.status}`;
+      try {
+        const errJson = await resp.json();
+        const detail = errJson?.error?.message || errJson?.message;
+        if (detail) msg = redactSensitiveOutput(String(detail)).slice(0, 180);
+      } catch {
+        // non-JSON upstream error
+      }
+      return { ok: false, status: resp.status === 401 || resp.status === 403 ? 401 : 502, error: msg, latencyMs };
+    }
+    return {
+      ok: true,
+      status: 200,
+      provider: providerSpec.id,
+      providerName: providerSpec.name,
+      model: modelSpec.id,
+      modelName: modelSpec.name,
+      latencyMs,
+      verifiedAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    const latencyMs = Date.now() - startedAt;
+    const msg = err?.name === 'AbortError'
+      ? `${providerSpec.name} verification timed out after ${timeoutMs}ms.`
+      : redactSensitiveOutput(String(err?.message || 'Upstream connection failed')).slice(0, 180);
+    return { ok: false, status: 502, error: msg, latencyMs };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -206,6 +342,7 @@ export async function executeGatewayCall({
   budget = null,
   simulateIfNoKey = true,
   privilegedToolsEnabled = false,
+  signal = null,
 }) {
   if (privilegedToolsEnabled) {
     throw new Error('Gateway enforces non-privileged data-only completion mode (no tools allowed).');
@@ -288,6 +425,7 @@ export async function executeGatewayCall({
     openai: process.env.OPENAI_API_KEY,
     claude: process.env.ANTHROPIC_API_KEY,
     deepseek: process.env.DEEPSEEK_API_KEY,
+    qwen: process.env.DASHSCOPE_API_KEY || process.env.QWEN_API_KEY,
   };
   const resolvedKey = (apiKey || envKeyMap[providerSpec.id] || '').trim();
 
@@ -315,6 +453,7 @@ export async function executeGatewayCall({
   let actualInputTokens = boostedInputTokens;
   let actualOutputTokens = 0;
   let actualCacheHitTokens = 0;
+  const fetchSignal = signal ? { signal } : {};
 
   if (providerSpec.id === 'gemini') {
     const url = `${providerSpec.baseUrl}/models/${encodeURIComponent(modelSpec.id)}:generateContent`;
@@ -329,6 +468,7 @@ export async function executeGatewayCall({
         'x-goog-api-key': resolvedKey,
       },
       body: JSON.stringify(body),
+      ...fetchSignal,
     });
     const data = await resp.json();
     if (!resp.ok) {
@@ -364,6 +504,7 @@ export async function executeGatewayCall({
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify(body),
+      ...fetchSignal,
     });
     const data = await resp.json();
     if (!resp.ok) {
@@ -374,7 +515,7 @@ export async function executeGatewayCall({
     actualOutputTokens = data?.usage?.output_tokens ?? estimateTokens(replyText, 'claude', modelSpec.id);
     actualCacheHitTokens = data?.usage?.cache_read_input_tokens ?? 0;
   } else {
-    // OpenAI and DeepSeek share the OpenAI Chat Completions wire protocol
+    // OpenAI, DeepSeek, and Alibaba Qwen share the OpenAI Chat Completions wire protocol
     const url = `${providerSpec.baseUrl}/chat/completions`;
     const messages = [];
     if (outboundSystemText) messages.push({ role: 'system', content: outboundSystemText });
@@ -390,6 +531,7 @@ export async function executeGatewayCall({
         model: modelSpec.id,
         messages,
       }),
+      ...fetchSignal,
     });
     const data = await resp.json();
     if (!resp.ok) {

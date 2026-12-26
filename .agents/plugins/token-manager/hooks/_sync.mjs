@@ -13,16 +13,25 @@ import { loadLocalState } from '../../../../src/core/local-store.mjs';
 const TRACE_FILE = path.join(os.homedir(), '.token-manager', 'hook-trace.log');
 
 function trace(line) {
+  let fd = null;
   try {
     fs.mkdirSync(path.dirname(TRACE_FILE), { recursive: true });
-    try {
-      if (fs.statSync(TRACE_FILE).size > 256_000) fs.truncateSync(TRACE_FILE, 0);
-    } catch {
-      // file does not exist yet
+    fd = fs.openSync(TRACE_FILE, 'a+');
+    const st = fs.fstatSync(fd);
+    if (st.size > 256_000) {
+      fs.ftruncateSync(fd, 0);
     }
-    fs.appendFileSync(TRACE_FILE, `${new Date().toISOString()} ${line}\n`);
+    fs.writeSync(fd, `${new Date().toISOString()} ${line}\n`);
   } catch {
     // tracing is best effort only
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore
+      }
+    }
   }
 }
 
@@ -39,6 +48,15 @@ export function resolveSyncUrl() {
   return /^https?:\/\//i.test(url) ? url.replace(/\/$/, '') : '';
 }
 
+export function isLocalAntigravityDisconnected() {
+  try {
+    const live = loadLocalState().liveSession;
+    return live?.connectedProvider === 'antigravity' && live?.isConnected === false;
+  } catch {
+    return false;
+  }
+}
+
 export function agentIdFor(payload) {
   return `antigravity-${String(payload?.conversationId || 'session').replace(/[^a-zA-Z0-9]/g, '').slice(-8) || 'session'}`;
 }
@@ -49,6 +67,10 @@ export function agentIdFor(payload) {
  */
 export async function syncAgent(payload, opts = {}) {
   const { hook = 'hook', status = 'running', title = '', prompt = '', activityText = '', heartbeat = true, timeoutMs = 3500 } = opts;
+  if (isLocalAntigravityDisconnected()) {
+    trace(`${hook} skipped:disconnected`);
+    return false;
+  }
   const base = resolveSyncUrl();
   if (!base) {
     trace(`${hook} skipped:no-sync-url`);

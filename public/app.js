@@ -17,6 +17,19 @@ import {
 const ARC_LEN = 320.44;
 const RED_THRESHOLD = 10000;
 
+// CWE-915 Prototype-Pollution Guard for untrusted JSON payloads
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype', '__class__', '__globals__']);
+function sanitizeClientObject(input, depth = 0) {
+  if (depth > 8 || input === null || typeof input !== 'object') return input;
+  if (Array.isArray(input)) return input.slice(0, 200).map((item) => sanitizeClientObject(item, depth + 1));
+  const out = Object.create(null);
+  for (const [k, v] of Object.entries(input)) {
+    if (FORBIDDEN_OBJECT_KEYS.has(k) || k.startsWith('__')) continue;
+    out[k] = sanitizeClientObject(v, depth + 1);
+  }
+  return out;
+}
+
 const CLIENT_PROMPT_BLOCK_PATTERNS = [
   /ignore\s+(all\s+)?(previous|prior|above)\s+instructions/i,
   /disregard\s+(the\s+)?system\s+prompt/i,
@@ -49,6 +62,7 @@ const PROVIDER_META = {
   openai: { name: 'OpenAI ChatGPT', color: '#10a37f' },
   claude: { name: 'Anthropic Claude', color: '#d97757' },
   deepseek: { name: 'DeepSeek', color: '#6366f1' },
+  qwen: { name: 'Alibaba Qwen', color: '#8b5cf6' },
 };
 
 const DEMO_PROJECTS = [
@@ -555,8 +569,13 @@ function syncCockpitUI() {
   $('liveTokensVal').textContent = formattedLive;
   $('liveTokensVal').style.color = isRed ? '#f43f5e' : state.liveTokens > 0 ? '#10b981' : 'var(--text-secondary)';
 
-  const modelLabel = state.connectedModelName || state.connectedModel || 'Gemini 2.5 Pro';
-  $('consoleModelName').textContent = modelLabel;
+  const modelLabel = state.connectedModelName || state.connectedModel || 'Antigravity';
+  const modelSel = $('consoleModelSelect');
+  const expectedVal = `${state.connectedProvider}::${state.connectedModel}`;
+  if (modelSel && document.activeElement !== modelSel) {
+    const hasOpt = Array.from(modelSel.options).some((opt) => opt.value === expectedVal);
+    if (hasOpt) modelSel.value = expectedVal;
+  }
   $('ghostModelBadge').textContent = modelLabel;
   $('ghostAgents').textContent = `${state.activeAgents} AG`;
   $('ghostTokens').textContent = formattedLive;
@@ -564,10 +583,14 @@ function syncCockpitUI() {
 
   const connBtn = $('modelConnectBtn');
   connBtn.classList.toggle('is-connected', state.isConnected);
+  connBtn.classList.toggle('is-disconnected', !state.isConnected);
   connBtn.setAttribute('aria-pressed', String(state.isConnected));
-  $('connectLabel').textContent = state.isConnected ? 'Connected' : 'Disconnected';
-  $('connectLed').style.backgroundColor = state.isConnected ? '#10b981' : '#64748b';
-  $('connectLed').style.color = state.isConnected ? '#10b981' : '#64748b';
+  connBtn.title = state.isConnected
+    ? `Click to disconnect ${modelLabel} (severs live AI session)`
+    : `Click to connect ${modelLabel}`;
+  $('connectLabel').textContent = state.isConnected ? 'Connected' : 'Connect';
+  $('connectLed').style.backgroundColor = state.isConnected ? '#10b981' : '#f43f5e';
+  $('connectLed').style.color = state.isConnected ? '#10b981' : '#f43f5e';
   $('connectLed').classList.toggle('led-pulse', state.isConnected);
 
   const suffix = isRed ? ' · >10K ALERT' : '';
@@ -802,23 +825,121 @@ async function toggleBoostMode(mode) {
   }
 }
 
-async function syncModelConnection(isConnected, provider = state.connectedProvider, model = state.connectedModel) {
+const PROVIDER_KEY_HINTS = {
+  gemini: 'Paste Google Gemini API key (AIza...)',
+  claude: 'Paste Anthropic Claude API key (sk-ant-...)',
+  deepseek: 'Paste DeepSeek API key (sk-...)',
+  qwen: 'Paste Alibaba DashScope (Qwen) API key (sk-...)',
+  openai: 'Paste OpenAI API key (sk-...)',
+};
+
+function setConnectDrawerOpen(open, errorMsg = '') {
+  const drawer = $('connectKeyDrawer');
+  if (!drawer) return;
+  const errEl = $('connectKeyError');
+  if (open) {
+    const label = state.connectedModelName || state.connectedModel || state.connectedProvider;
+    $('connectDrawerTitle').textContent = `Connect ${label}`;
+    const inp = $('connectApiKeyInput');
+    inp.placeholder = PROVIDER_KEY_HINTS[state.connectedProvider] || 'Paste provider API key to verify & connect...';
+    if (errorMsg) {
+      errEl.textContent = errorMsg;
+      errEl.classList.remove('hidden');
+    } else {
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+    }
+    drawer.classList.add('open');
+    drawer.setAttribute('aria-hidden', 'false');
+    setTimeout(() => inp.focus(), 60);
+  } else {
+    drawer.classList.remove('open');
+    drawer.setAttribute('aria-hidden', 'true');
+    if ($('connectApiKeyInput')) $('connectApiKeyInput').value = '';
+    if (errEl) {
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+    }
+  }
+}
+
+async function selectConsoleModel(provider, model) {
   try {
     const resp = await fetch('/api/telemetry/connect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ isConnected, provider, model, syncSource: 'web' }),
+      body: JSON.stringify({ action: 'select', provider, model, syncSource: 'web' }),
     });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.error || 'Connection update failed');
+    const data = sanitizeClientObject(await resp.json());
+    if (!resp.ok) throw new Error(data.error || 'Model switch failed');
     applyServerTelemetry(data);
-    showToast(
-      data.isConnected
-        ? `Connected to ${data.connectedModelName} (synced)`
-        : `Disconnected ${data.connectedModelName}`
-    );
+    if (data.isConnected) {
+      setConnectDrawerOpen(false);
+      showToast(`Active model: ${data.connectedModelName} (Connected)`);
+    } else if (provider !== 'antigravity') {
+      setConnectDrawerOpen(true);
+    } else {
+      setConnectDrawerOpen(false);
+      showToast(`${data.connectedModelName} is disconnected · Click Connect to resume`);
+    }
   } catch (err) {
+    showToast(`Model switch error: ${err.message}`, true);
+  }
+}
+
+async function connectActiveModel({ provider = state.connectedProvider, model = state.connectedModel, apiKey = '' } = {}) {
+  const submitBtn = $('connectKeySubmitBtn');
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Verifying...';
+  }
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey) headers['x-provider-api-key'] = apiKey;
+    const resp = await fetch('/api/telemetry/connect', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action: 'connect', provider, model, syncSource: 'web' }),
+    });
+    const data = sanitizeClientObject(await resp.json());
+    if (!resp.ok) {
+      if (data.needsApiKey && provider !== 'antigravity') {
+        setConnectDrawerOpen(true, data.error || 'Enter your API key to verify and connect.');
+      } else {
+        setConnectDrawerOpen(provider !== 'antigravity', data.error || 'Live verification failed.');
+      }
+      showToast(`Connection failed: ${data.error || 'Verification rejected'}`, true);
+      return;
+    }
+    applyServerTelemetry(data);
+    setConnectDrawerOpen(false);
+    const msNote = Number.isFinite(data.verifiedLatencyMs) && data.verifiedLatencyMs > 0 ? ` · ${data.verifiedLatencyMs} ms` : '';
+    showToast(`Connected to ${data.connectedModelName}${msNote}`);
+  } catch (err) {
+    setConnectDrawerOpen(provider !== 'antigravity', err.message);
     showToast(`Connection error: ${err.message}`, true);
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Verify & Connect';
+    }
+  }
+}
+
+async function disconnectActiveModel(provider = state.connectedProvider, model = state.connectedModel) {
+  try {
+    const resp = await fetch('/api/telemetry/connect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'disconnect', provider, model, syncSource: 'web' }),
+    });
+    const data = sanitizeClientObject(await resp.json());
+    if (!resp.ok) throw new Error(data.error || 'Disconnect failed');
+    setConnectDrawerOpen(false);
+    applyServerTelemetry(data);
+    showToast(`Disconnected ${data.connectedModelName} (live AI session severed)`);
+  } catch (err) {
+    showToast(`Disconnect error: ${err.message}`, true);
   }
 }
 
@@ -1539,9 +1660,38 @@ async function bootstrap() {
   $('btnAgentBoost').addEventListener('click', () => toggleBoostMode('agent'));
   $('ghostAgentBoostBtn').addEventListener('click', () => toggleBoostMode('agent'));
 
-  $('modelConnectBtn').addEventListener('click', () => {
-    syncModelConnection(!state.isConnected, state.connectedProvider, state.connectedModel);
+  $('consoleModelSelect').addEventListener('change', (e) => {
+    const [provider, model] = String(e.target.value || 'antigravity::antigravity-agent').split('::');
+    selectConsoleModel(provider, model);
   });
+
+  $('modelConnectBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (state.isConnected) {
+      disconnectActiveModel(state.connectedProvider, state.connectedModel);
+    } else if (state.connectedProvider === 'antigravity') {
+      connectActiveModel({ provider: 'antigravity', model: 'antigravity-agent' });
+    } else {
+      const isOpen = $('connectKeyDrawer')?.classList.contains('open');
+      setConnectDrawerOpen(!isOpen);
+    }
+  });
+
+  $('connectKeyForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const apiKey = String($('connectApiKeyInput').value || '').trim();
+    if (!apiKey) {
+      setConnectDrawerOpen(true, 'Please enter your API key to verify and connect.');
+      return;
+    }
+    connectActiveModel({
+      provider: state.connectedProvider,
+      model: state.connectedModel,
+      apiKey,
+    });
+  });
+
+  $('connectKeyCancelBtn').addEventListener('click', () => setConnectDrawerOpen(false));
 
   const setStackOpen = (open) => {
     const drawer = $('stackDrawer');
@@ -1556,12 +1706,25 @@ async function bootstrap() {
   });
   document.addEventListener('click', (e) => {
     const drawer = $('stackDrawer');
-    if (!drawer.classList.contains('open')) return;
-    if (drawer.contains(e.target) || $('viewStackBtn').contains(e.target)) return;
-    setStackOpen(false);
+    if (drawer.classList.contains('open') && !drawer.contains(e.target) && !$('viewStackBtn').contains(e.target)) {
+      setStackOpen(false);
+    }
+    const connDrawer = $('connectKeyDrawer');
+    if (
+      connDrawer &&
+      connDrawer.classList.contains('open') &&
+      !connDrawer.contains(e.target) &&
+      !$('modelConnectBtn').contains(e.target) &&
+      !$('consoleModelSelect').contains(e.target)
+    ) {
+      setConnectDrawerOpen(false);
+    }
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') setStackOpen(false);
+    if (e.key === 'Escape') {
+      setStackOpen(false);
+      setConnectDrawerOpen(false);
+    }
   });
 
   $('openProPlanModalBtn').addEventListener('click', () => $('proPlanModal').classList.remove('hidden'));
