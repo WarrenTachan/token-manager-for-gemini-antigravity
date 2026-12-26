@@ -34,6 +34,12 @@ import {
   appendLocalUsage,
   slugifyProject,
 } from './src/core/local-store.mjs';
+import {
+  buildActiveModesList,
+  buildLiveTelemetryPayload,
+  evaluateWorkloadWithModes,
+  formatWorkloadTitle,
+} from './src/core/live-telemetry.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -80,7 +86,7 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, edition: 'free-local-first', version: '1.0.5' });
+  res.json({ ok: true, edition: 'free-local-first', version: '1.1.0' });
 });
 
 app.get('/api/providers', (_req, res) => {
@@ -222,19 +228,205 @@ app.post('/api/media-boost', (req, res) => {
 });
 
 app.get('/api/telemetry/live', (_req, res) => {
-  const state = loadLocalState();
-  const live = state.liveSession || { activeAgents: 1, liveTokens: 0, recentToolFingerprints: [] };
-  res.json({
-    ...evaluateAgentTelemetry({
-      activeAgents: live.activeAgents,
-      liveTokens: live.liveTokens,
-      recentToolFingerprints: live.recentToolFingerprints,
-      threshold: live.redAlertThreshold || RED_ALERT_TOKEN_THRESHOLD,
-    }),
-    codeTokensSaved: live.codeTokensSaved || 0,
-    agentBoostEnabled: live.agentBoostEnabled !== false,
-    updatedAt: live.updatedAt || new Date().toISOString(),
-  });
+  try {
+    const state = loadLocalState();
+    res.json(buildLiveTelemetryPayload(state));
+  } catch (err) {
+    res.status(500).json({ error: String(err?.message || err) });
+  }
+});
+
+app.post('/api/telemetry/modes', (req, res) => {
+  try {
+    const body = req.body || {};
+    const payload = updateLocalState((state) => {
+      const live = state.liveSession;
+      if (typeof body.text === 'boolean') live.textBoostEnabled = body.text;
+      if (typeof body.media === 'boolean') live.mediaBoostEnabled = body.media;
+      if (typeof body.agent === 'boolean') live.agentBoostEnabled = body.agent;
+
+      const modes = {
+        text: Boolean(live.textBoostEnabled),
+        media: Boolean(live.mediaBoostEnabled),
+        agent: Boolean(live.agentBoostEnabled),
+      };
+      live.activeModes = buildActiveModesList(modes);
+      live.syncSource = body.syncSource === 'antigravity' ? 'antigravity' : 'web';
+      live.updatedAt = new Date().toISOString();
+
+      let latestEval = null;
+      if (live.activeWorkload) {
+        const prevBoosted = Number(live.boostedRequestTokens || live.liveTokens || 0);
+        latestEval = evaluateWorkloadWithModes({
+          ...live.activeWorkload,
+          provider: live.connectedProvider || 'gemini',
+          model: live.connectedModel || null,
+          modes,
+        });
+        live.rawRequestTokens = latestEval.rawTokens;
+        live.boostedRequestTokens = latestEval.boostedTokens;
+        live.liveTokens = latestEval.boostedTokens;
+        live.lastReductionPct = latestEval.reductionPct;
+        live.latencyBeforeMs = latestEval.latencyBeforeMs;
+        live.latencyAfterMs = latestEval.latencyAfterMs;
+
+        const deltaSaved = Math.max(0, prevBoosted - latestEval.boostedTokens);
+        if (deltaSaved > 0) {
+          live.requestStack = Array.isArray(live.requestStack) ? live.requestStack : [];
+          live.requestStack.unshift({
+            id: `stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            title: `Mode Re-Optimize · ${live.activeModes.join(' + ').toUpperCase()}`,
+            provider: latestEval.provider,
+            model: latestEval.model,
+            activeModes: [...live.activeModes],
+            rawTokens: prevBoosted,
+            boostedTokens: latestEval.boostedTokens,
+            savedTokens: deltaSaved,
+            reductionPct: latestEval.reductionPct,
+            savedCostUsd: latestEval.savedCostUsd,
+            latencyBeforeMs: latestEval.latencyBeforeMs,
+            latencyAfterMs: latestEval.latencyAfterMs,
+            createdAt: live.updatedAt,
+          });
+          if (live.requestStack.length > 50) live.requestStack.length = 50;
+        }
+      }
+
+      return { telemetry: buildLiveTelemetryPayload(state), evaluation: latestEval };
+    });
+
+    res.json(payload);
+  } catch (err) {
+    res.status(500).json({ error: String(err?.message || err) });
+  }
+});
+
+app.post('/api/telemetry/connect', (req, res) => {
+  try {
+    const body = req.body || {};
+    const payload = updateLocalState((state) => {
+      const live = state.liveSession;
+      if (typeof body.isConnected === 'boolean') live.isConnected = body.isConnected;
+      if (typeof body.provider === 'string' && ALLOWED_PROVIDERS.has(body.provider)) {
+        live.connectedProvider = body.provider;
+      }
+      if (typeof body.model === 'string' && body.model.trim()) {
+        live.connectedModel = body.model.trim().slice(0, 80);
+      }
+      if (!live.isConnected) {
+        live.activeAgents = 0;
+      }
+      live.syncSource = body.syncSource === 'antigravity' ? 'antigravity' : 'web';
+      live.updatedAt = new Date().toISOString();
+      return buildLiveTelemetryPayload(state);
+    });
+    res.json(payload);
+  } catch (err) {
+    res.status(500).json({ error: String(err?.message || err) });
+  }
+});
+
+app.post('/api/telemetry/request', (req, res) => {
+  try {
+    const body = req.body || {};
+    const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 80_000) : '';
+    const mediaType = ['none', 'image', 'video'].includes(body.mediaType) ? body.mediaType : 'none';
+    const resolution = ['720p', '1080p', '4k'].includes(body.resolution) ? body.resolution : '1080p';
+    const durationSec = Math.min(30, Math.max(2, Math.round(Number(body.durationSec) || 8)));
+    const codeSnippet = typeof body.codeSnippet === 'string' ? body.codeSnippet.slice(0, 60_000) : '';
+
+    if (!prompt && mediaType === 'none' && !codeSnippet.trim()) {
+      return res.status(400).json({ error: 'Provide a prompt, media job, or code snippet to measure.' });
+    }
+
+    const boundary = sanitizePromptBoundary({ prompt });
+    if (boundary.securityFlags.length > 0) {
+      return res.status(400).json({
+        error: 'Blocked by OWASP-LLM01 prompt boundary policy.',
+        securityFlags: boundary.securityFlags,
+      });
+    }
+
+    const payload = updateLocalState((state) => {
+      const live = state.liveSession;
+      if (live.isConnected === false) {
+        return { error: 'AI model is disconnected. Click Connect first.', status: 400 };
+      }
+
+      const modes = {
+        text: Boolean(live.textBoostEnabled),
+        media: Boolean(live.mediaBoostEnabled),
+        agent: Boolean(live.agentBoostEnabled),
+      };
+      const provider =
+        typeof body.provider === 'string' && ALLOWED_PROVIDERS.has(body.provider)
+          ? body.provider
+          : live.connectedProvider || 'gemini';
+      const model =
+        typeof body.model === 'string' && body.model.trim()
+          ? body.model.trim().slice(0, 80)
+          : live.connectedModel || null;
+
+      const workload = {
+        prompt: boundary.safeUser,
+        mediaType,
+        resolution,
+        durationSec,
+        codeSnippet,
+      };
+
+      const evalRes = evaluateWorkloadWithModes({
+        ...workload,
+        provider,
+        model,
+        modes,
+      });
+
+      const agentCount = codeSnippet.trim() ? 3 : mediaType !== 'none' ? 2 : 1;
+      live.activeWorkload = workload;
+      live.activeAgents = agentCount;
+      live.rawRequestTokens = evalRes.rawTokens;
+      live.boostedRequestTokens = evalRes.boostedTokens;
+      live.liveTokens = evalRes.boostedTokens;
+      live.lastReductionPct = evalRes.reductionPct;
+      live.latencyBeforeMs = evalRes.latencyBeforeMs;
+      live.latencyAfterMs = evalRes.latencyAfterMs;
+      live.updatedAt = new Date().toISOString();
+
+      const stackEntry = {
+        id: `stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        title: formatWorkloadTitle(boundary.safeUser, mediaType, Boolean(codeSnippet.trim())),
+        provider: evalRes.provider,
+        model: evalRes.model,
+        activeModes: evalRes.activeModes,
+        rawTokens: evalRes.rawTokens,
+        boostedTokens: evalRes.boostedTokens,
+        savedTokens: evalRes.savedTokens,
+        reductionPct: evalRes.reductionPct,
+        savedCostUsd: evalRes.savedCostUsd,
+        latencyBeforeMs: evalRes.latencyBeforeMs,
+        latencyAfterMs: evalRes.latencyAfterMs,
+        createdAt: live.updatedAt,
+      };
+
+      live.requestStack = Array.isArray(live.requestStack) ? live.requestStack : [];
+      live.requestStack.unshift(stackEntry);
+      if (live.requestStack.length > 50) live.requestStack.length = 50;
+
+      return {
+        telemetry: buildLiveTelemetryPayload(state),
+        evaluation: evalRes,
+        stackEntry,
+      };
+    });
+
+    if (payload?.status === 400) {
+      return res.status(400).json({ error: payload.error });
+    }
+    res.json(payload);
+  } catch (err) {
+    res.status(500).json({ error: String(err?.message || err) });
+  }
 });
 
 app.post('/api/budget/evaluate', (req, res) => {

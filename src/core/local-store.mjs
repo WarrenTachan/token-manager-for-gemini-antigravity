@@ -47,29 +47,49 @@ function defaultState() {
     boosterRuns: [],
     debouncedAlerts: {},
     liveSession: {
-      activeAgents: 1,
+      activeAgents: 0,
       liveTokens: 0,
+      rawRequestTokens: 0,
+      boostedRequestTokens: 0,
+      lastReductionPct: 0,
+      latencyBeforeMs: 0,
+      latencyAfterMs: 0,
       textBoostEnabled: true,
       mediaBoostEnabled: true,
       agentBoostEnabled: true,
       activeModes: ['text', 'media', 'agent'],
+      connectedProvider: 'gemini',
+      connectedModel: 'gemini-2.5-flash',
+      isConnected: true,
       redAlertThreshold: 10000,
       recentToolFingerprints: [],
       codeTokensSaved: 0,
+      activeWorkload: null,
+      requestStack: [],
+      syncUrl: '',
+      syncSource: 'antigravity',
       updatedAt: now,
     },
   };
 }
 
 function readStateUnlocked(filePath) {
+  const base = defaultState();
   try {
     if (!fs.existsSync(filePath)) {
-      return defaultState();
+      return base;
     }
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return { ...defaultState(), ...parsed };
+    return {
+      ...base,
+      ...parsed,
+      liveSession: {
+        ...base.liveSession,
+        ...(parsed.liveSession || {}),
+      },
+    };
   } catch {
-    return defaultState();
+    return base;
   }
 }
 

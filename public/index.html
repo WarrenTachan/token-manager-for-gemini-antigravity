@@ -48,26 +48,36 @@
       </div>
     </header>
 
-    <!-- MODE A: CLEAN PHONE-CLEANER MINI CONSOLE -->
+    <!-- MODE A: CLEAN PHONE-CLEANER MINI CONSOLE + BLURRED PRO PREVIEW -->
     <main id="consoleStage" class="console-stage">
       <div id="consoleCard" class="console-card">
         <div id="liveBar" class="live-telemetry-bar">
           <div class="live-metrics-group num-metric">
             <span style="display:inline-flex;align-items:center;gap:6px;font-weight:700;">
-              <span id="agentDot" class="led led-pulse" style="background:#06b6d4;color:#06b6d4;"></span>
+              <span id="agentDot" class="led" style="background:var(--text-muted);color:var(--text-muted);"></span>
               <span style="color:var(--text-secondary);font-weight:600;">Agents</span>
-              <strong id="liveAgentsVal">3</strong>
+              <strong id="liveAgentsVal">0</strong>
             </span>
             <span class="live-divider"></span>
             <span style="display:inline-flex;align-items:center;gap:6px;font-weight:700;">
               <span style="color:var(--text-secondary);font-weight:600;">Live</span>
-              <strong id="liveTokensVal" style="color:var(--emerald);">8,920 tk</strong>
+              <strong id="liveTokensVal" style="color:var(--emerald);">0 tk</strong>
             </span>
           </div>
 
-          <button id="burstLoadBtn" type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px;font-size:11.5px;">
-            + Burst Load
-          </button>
+          <div class="model-connect-wrap">
+            <select id="consoleModelSelect" class="model-mini-select" aria-label="Connected AI Model">
+              <option value="gemini|gemini-2.5-flash">Gemini 2.5 Flash</option>
+              <option value="gemini|gemini-2.5-pro">Gemini 2.5 Pro</option>
+              <option value="deepseek|deepseek-chat">DeepSeek V3</option>
+              <option value="claude|claude-3-7-sonnet-latest">Claude 3.7 Sonnet</option>
+              <option value="openai|gpt-4o">ChatGPT GPT-4o</option>
+            </select>
+            <button id="modelConnectBtn" type="button" class="connect-pill is-connected" aria-pressed="true">
+              <span id="connectLed" class="led led-pulse" style="background:var(--emerald);color:var(--emerald);"></span>
+              <span id="connectLabel">Connected</span>
+            </button>
+          </div>
         </div>
 
         <div class="gauge-wrap">
@@ -126,57 +136,176 @@
             </g>
 
             <text id="gaugePct" x="140" y="108" text-anchor="middle" font-size="42" font-weight="800" fill="#f1f5f9" class="num-display">0%</text>
-            <text id="gaugeSub" x="140" y="131" text-anchor="middle" font-size="12" font-weight="600" fill="#94a3b8" letter-spacing="0.02em">Select a boost mode below</text>
+            <text id="gaugeSub" x="140" y="131" text-anchor="middle" font-size="12" font-weight="600" fill="#94a3b8" letter-spacing="0.02em">Idle · Generate a request to measure</text>
           </svg>
         </div>
 
+        <form id="consoleRequestForm" class="console-runner">
+          <div class="runner-input-row">
+            <input
+              id="consolePromptInput"
+              type="text"
+              class="runner-input"
+              placeholder="Enter an AI prompt or select a workload preset below..."
+              autocomplete="off"
+            />
+            <button id="consoleGenerateBtn" type="submit" class="btn btn-primary btn-sm">Generate</button>
+          </div>
+          <div class="runner-chips" id="runnerWorkloadChips">
+            <button type="button" class="runner-chip active" data-workload="text">Text Prompt</button>
+            <button type="button" class="runner-chip" data-workload="media">Video / Media Job</button>
+            <button type="button" class="runner-chip" data-workload="agent">Multi-Agent + Media (&gt;10K)</button>
+          </div>
+        </form>
+
         <div class="boost-grid-3">
-          <button id="btnTextBoost" data-mode="text" type="button" class="boost-tile">
+          <button id="btnTextBoost" data-mode="text" type="button" class="boost-tile" aria-pressed="false">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>
             </svg>
             <span class="boost-tile-title">Text Boost</span>
-            <span id="subTextBoost" class="boost-tile-sub num-metric">-48%</span>
+            <span id="subTextBoost" class="boost-tile-sub num-metric">OFF</span>
           </button>
 
-          <button id="btnMediaBoost" data-mode="media" type="button" class="boost-tile">
+          <button id="btnMediaBoost" data-mode="media" type="button" class="boost-tile" aria-pressed="false">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="m10 9 5 3-5 3V9z"/>
             </svg>
             <span class="boost-tile-title">Media Boost</span>
-            <span id="subMediaBoost" class="boost-tile-sub num-metric">-72%</span>
+            <span id="subMediaBoost" class="boost-tile-sub num-metric">OFF</span>
           </button>
 
-          <button id="btnAgentBoost" data-mode="agent" type="button" class="boost-tile">
+          <button id="btnAgentBoost" data-mode="agent" type="button" class="boost-tile" aria-pressed="false">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
               <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
             </svg>
             <span class="boost-tile-title">Agent Boost</span>
-            <span id="subAgentBoost" class="boost-tile-sub num-metric">CODE CUT</span>
+            <span id="subAgentBoost" class="boost-tile-sub num-metric">OFF</span>
           </button>
         </div>
 
         <div id="consoleStatusLine" class="console-status-line">
-          Live monitor active · Turns <strong style="color:var(--rose);">RED</strong> automatically above 10,000 tokens.
+          Synced with Antigravity · Idle at 0 tokens (turns RED above 10,000 tokens).
         </div>
 
-        <div class="console-footer-actions">
-          <div class="num-metric" style="font-size:12px;color:var(--text-secondary);">
-            Local Saved: <strong id="consoleTotalSaved" style="color:var(--emerald);">0 tk ($0.000)</strong>
+        <div class="latency-panel">
+          <div class="latency-head">
+            <span class="latency-title">Latency Comparison (No Boost vs Boosted)</span>
+            <span id="latencyDeltaBadge" class="latency-delta-badge idle num-metric">Idle · 0 ms</span>
           </div>
-          <div style="display:flex;gap:8px;">
-            <button id="consoleGhostBtn" type="button" class="btn btn-secondary btn-sm">Float Ghost HUD</button>
-            <button id="consoleOpenDashBtn" type="button" class="btn btn-primary btn-sm">Open Dashboard →</button>
+          <div class="latency-row num-metric">
+            <span class="latency-label">No Boost</span>
+            <div class="latency-track">
+              <div id="latencyBarRaw" class="latency-fill latency-fill-raw" style="width:0%;"></div>
+            </div>
+            <span id="latencyMsRaw" class="latency-ms">0 ms</span>
           </div>
+          <div class="latency-row num-metric">
+            <span class="latency-label">Boosted</span>
+            <div class="latency-track">
+              <div id="latencyBarBoosted" class="latency-fill latency-fill-boosted" style="width:0%;"></div>
+            </div>
+            <span id="latencyMsBoosted" class="latency-ms" style="color:var(--emerald);">0 ms</span>
+          </div>
+        </div>
+
+        <div class="session-saved-bar">
+          <div class="num-metric" style="color:var(--text-secondary);">
+            Total Saved (Session):
+            <strong id="consoleTotalSaved" style="color:var(--emerald);">0 tk ($0.00)</strong>
+          </div>
+          <button id="viewStackBtn" type="button" class="btn btn-secondary btn-sm">View Stack (0)</button>
         </div>
       </div>
 
       <div class="trust-strip">
-        <div class="trust-pill">Local-First</div>
-        <div class="trust-pill">Structure-Preserving</div>
-        <div class="trust-pill">Fail-Open Hooks</div>
-        <div class="trust-pill">&gt;10K Circuit Breaker</div>
+        <div class="trust-pill">Local-First Sync</div>
+        <div class="trust-pill">Real Token Counter</div>
+        <div class="trust-pill">Multi-Mode Stack</div>
+        <div class="trust-pill">&gt;10K Red Alert</div>
       </div>
+
+      <section class="pro-preview-section" aria-label="Full Dashboard Pro Feature Preview">
+        <div class="pro-preview-blur" aria-hidden="true">
+          <div class="kpi-grid" style="margin-bottom:14px;">
+            <div class="kpi-card" style="--kpi-accent:var(--cyan);">
+              <div class="kpi-label">Net Tokens Used (30d)</div>
+              <div class="kpi-value num-display">1,193,700</div>
+              <div class="kpi-meta">139 commands across 4 providers</div>
+            </div>
+            <div class="kpi-card" style="--kpi-accent:var(--emerald);">
+              <div class="kpi-label">Cumulative Booster Savings</div>
+              <div class="kpi-value num-display" style="color:var(--emerald);">792,400</div>
+              <div class="kpi-meta">Average 58.4% input reduction</div>
+            </div>
+            <div class="kpi-card" style="--kpi-accent:var(--indigo);">
+              <div class="kpi-label">Net Spend / Saved</div>
+              <div class="kpi-value num-display">$2.781</div>
+              <div class="kpi-meta">Saved $2.03 this billing cycle</div>
+            </div>
+            <div class="kpi-card" style="--kpi-accent:var(--amber);">
+              <div class="kpi-label">KV-Cache Hit Rate</div>
+              <div class="kpi-value num-display">64.2%</div>
+              <div class="kpi-meta">Avg prefill speedup -410 ms</div>
+            </div>
+          </div>
+
+          <div class="grid-asymmetric">
+            <div class="card">
+              <div class="card-title" style="margin-bottom:10px;">Per-Project Token Budgets &amp; Hard-Stop Policies</div>
+              <div style="display:flex;flex-direction:column;gap:10px;font-size:12.5px;">
+                <div>
+                  <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                    <strong>Antigravity Core Agent</strong><span>642.8K / 1.0M tk (64%)</span>
+                  </div>
+                  <div class="latency-track"><div class="latency-fill latency-fill-boosted" style="width:64%;"></div></div>
+                </div>
+                <div>
+                  <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                    <strong>DeepSeek Research Pipeline</strong><span>432.5K / 500K tk (86%)</span>
+                  </div>
+                  <div class="latency-track"><div class="latency-fill latency-fill-raw" style="width:86%;"></div></div>
+                </div>
+                <div>
+                  <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                    <strong>Video Studio Agent</strong><span>118.4K / 300K tk (39%)</span>
+                  </div>
+                  <div class="latency-track"><div class="latency-fill latency-fill-boosted" style="width:39%;"></div></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title" style="margin-bottom:10px;">Multi-Provider Spend Breakdown</div>
+              <div style="display:flex;flex-direction:column;gap:10px;font-size:12.5px;">
+                <div style="display:flex;justify-content:space-between;"><span>Google Gemini</span><strong>54% · $1.42</strong></div>
+                <div style="display:flex;justify-content:space-between;"><span>Anthropic Claude</span><strong>22% · $0.72</strong></div>
+                <div style="display:flex;justify-content:space-between;"><span>DeepSeek</span><strong>18% · $0.21</strong></div>
+                <div style="display:flex;justify-content:space-between;"><span>OpenAI ChatGPT</span><strong>6% · $0.43</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pro-preview-overlay">
+          <div class="pro-overlay-card">
+            <div class="pro-tier-badge">Pro Plan &amp; Above</div>
+            <div class="pro-overlay-title">Full Analytics Dashboard &amp; Guardrails</div>
+            <p class="pro-overlay-desc">
+              This advanced dashboard is available on the <strong>Pro plan and above</strong>. Upgrade to unlock historical multi-project analytics, automated hard-stop budget policies, cross-device cloud sync, and team cost reporting.
+            </p>
+            <div class="pro-feature-pills">
+              <span class="pro-feature-pill">Multi-Project Budgets</span>
+              <span class="pro-feature-pill">30-Day Spend Analytics</span>
+              <span class="pro-feature-pill">Team Policy Guardrails</span>
+              <span class="pro-feature-pill">Cloud Sync</span>
+            </div>
+            <button id="openProPlanModalBtn" type="button" class="btn btn-primary btn-sm">
+              Available in Pro Plan &amp; Above · View Plans
+            </button>
+          </div>
+        </div>
+      </section>
     </main>
 
     <!-- MODE B: FULL 4-TAB LOCAL DASHBOARD -->
@@ -636,15 +765,58 @@
   <!-- FLOATING TRANSPARENT GHOST HUD -->
   <div id="ghostHudDock" class="ghost-hud-dock hidden">
     <div id="ghostPill" class="ghost-pill">
-      <span id="ghostLed" class="led led-pulse" style="background:var(--emerald);color:var(--emerald);"></span>
-      <span id="ghostAgents" class="num-metric" style="font-weight:700;">3 AG</span>
+      <span id="ghostLed" class="led" style="background:var(--emerald);color:var(--emerald);"></span>
+      <span id="ghostModelBadge" class="num-metric" style="font-weight:700;font-size:11.5px;">Gemini 2.5 Flash</span>
       <span class="live-divider"></span>
-      <span id="ghostTokens" class="num-metric" style="font-weight:800;color:var(--emerald);">8,920 tk</span>
-      <span id="ghostPct" class="num-metric" style="font-weight:700;color:var(--text-secondary);">-68%</span>
+      <span id="ghostAgents" class="num-metric" style="font-weight:700;">0 AG</span>
       <span class="live-divider"></span>
-      <button id="ghostBurstBtn" type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px;border-radius:999px;font-size:11px;">+10K</button>
+      <span id="ghostTokens" class="num-metric" style="font-weight:800;color:var(--emerald);">0 tk</span>
+      <span id="ghostPct" class="num-metric" style="font-weight:700;color:var(--text-secondary);">0%</span>
+      <span class="live-divider"></span>
       <button id="ghostAgentBoostBtn" type="button" class="btn btn-primary btn-sm" style="padding:3px 9px;border-radius:999px;font-size:11px;">Agent Boost</button>
       <button id="ghostCloseBtn" type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px;border-radius:999px;font-size:11px;">Hide</button>
+    </div>
+  </div>
+
+  <!-- SAVED TOKEN STACK HISTORY MODAL -->
+  <div id="stackModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box" style="max-width:560px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <div>
+          <div style="font-weight:800;font-size:15px;">Saved Token Request Stack</div>
+          <div style="font-size:12px;color:var(--text-secondary);">Session counter resets to 0 on page reload · Recent history preserved below</div>
+        </div>
+        <button id="closeStackModalBtn" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+
+      <div id="stackModalSummary" class="num-metric" style="margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.28);font-size:12.5px;">
+        Session Saved: <strong>0 tk ($0.00)</strong> · 0 requests in this session
+      </div>
+
+      <div id="stackHistoryList" class="stack-list"></div>
+    </div>
+  </div>
+
+  <!-- PRO PLAN FEATURES MODAL -->
+  <div id="proPlanModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box" style="max-width:520px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+        <span class="pro-tier-badge" style="margin:0;">Pro &amp; Team Plans</span>
+        <button id="closeProPlanModalBtn" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+      <div style="font-weight:800;font-size:17px;margin-bottom:6px;">Unlock Full Analytics Dashboard</div>
+      <p style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px;">
+        The Mini Console, Text/Media/Agent Boosters, Latency Comparison, and Antigravity Plugin remain open-source (MIT). Pro &amp; Team add managed cloud features:
+      </p>
+      <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;margin-bottom:16px;">
+        <div class="stack-item"><strong>Free Local (MIT):</strong> Mini Console, 3 Boost Modes, Live Sync, Latency Bar, Session Stack &amp; 9-Tool MCP Server.</div>
+        <div class="stack-item" style="border-color:rgba(6,182,212,0.4);"><strong>Pro ($9/mo):</strong> Full Analytics Dashboard, Unlimited Cloud Budgets, Hard-Stop Guardrails &amp; Cross-Device Sync.</div>
+        <div class="stack-item"><strong>Team ($29/seat/mo):</strong> Org-wide Token Caps, Shared Prompt Cache Policies, Audit Logs &amp; SSO.</div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button id="proTryDemoBtn" type="button" class="btn btn-secondary btn-sm">Open Local Workbench</button>
+        <button id="proDoneBtn" type="button" class="btn btn-primary btn-sm">Got It</button>
+      </div>
     </div>
   </div>
 
@@ -661,10 +833,10 @@
           <span style="font-weight:800;font-size:14px;letter-spacing:-0.02em;">⚡ Token Manager</span>
           <span class="badge badge-emerald">Local-First · MIT Open-Source</span>
         </div>
-        <div style="font-size:12px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;">This Week I Saved</div>
-        <div id="shareCardPct" class="num-display" style="font-size:44px;font-weight:800;color:var(--emerald);line-height:1.1;margin:4px 0;">-67.9%</div>
+        <div style="font-size:12px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;">This Session I Saved</div>
+        <div id="shareCardPct" class="num-display" style="font-size:44px;font-weight:800;color:var(--emerald);line-height:1.1;margin:4px 0;">0%</div>
         <div id="shareCardDetail" class="num-metric" style="font-size:14px;font-weight:600;color:var(--text-primary);margin-bottom:14px;">
-          0 tokens ($0.000 saved) across Gemini, ChatGPT, Claude &amp; DeepSeek
+          0 tokens ($0.00 saved) across Gemini, ChatGPT, Claude &amp; DeepSeek
         </div>
         <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-secondary);padding-top:10px;border-top:1px solid rgba(148,163,184,0.18);">
           <span>Text · Media · Agent Boost</span>

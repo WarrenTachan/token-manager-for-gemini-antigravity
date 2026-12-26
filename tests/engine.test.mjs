@@ -27,6 +27,7 @@ import {
   sanitizePromptBoundary,
   validateUntrustedGatewayInput,
 } from '../src/core/providers.mjs';
+import { evaluateWorkloadWithModes } from '../src/core/live-telemetry.mjs';
 import { updateLocalState } from '../src/core/local-store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -155,15 +156,15 @@ const mcpOut = execFileSync('node', ['./mcp/server.mjs'], {
 });
 const mcpResponses = mcpOut.trim().split('\n').map((l) => JSON.parse(l));
 assert.equal(mcpResponses.length, 4);
-assert.equal(mcpResponses[1].result.tools.length, 8);
+assert.equal(mcpResponses[1].result.tools.length, 9);
 const toolResult = JSON.parse(mcpResponses[2].result.content[0].text);
 assert.ok(toolResult.savedTokens > 0);
 const agentBoostMcpRes = JSON.parse(mcpResponses[3].result.content[0].text);
 assert.ok(agentBoostMcpRes.reductionPct >= 40, `Expected >=40% code reduction, got ${agentBoostMcpRes.reductionPct}%`);
 assert.ok(agentBoostMcpRes.distilledCode.includes('export async function processAgentBatch'));
-console.log(`   OK (Hooks & MCP Server 8 tools verified! Agent Code Distill: ${agentBoostMcpRes.originalTokens} -> ${agentBoostMcpRes.distilledTokens} tk, -${agentBoostMcpRes.reductionPct}%)`);
+console.log(`   OK (Hooks & MCP Server 9 tools verified! Agent Code Distill: ${agentBoostMcpRes.originalTokens} -> ${agentBoostMcpRes.distilledTokens} tk, -${agentBoostMcpRes.reductionPct}%)`);
 
-console.log('5. Testing Real Agent Boost (Diff, File Tree, >10K Red Alert) & Media Boost...');
+console.log('5. Testing Real Agent Boost, Media Boost & Multi-Mode Live Latency Sync...');
 const diffRes = extractMinimalDiff(sampleCode, sampleCode.replace('score = cleaned.length * 2;', 'score = cleaned.length * 3;'));
 assert.ok(diffRes.diffText.startsWith('@DELTA/1') && diffRes.savedTokens > 0);
 
@@ -182,7 +183,36 @@ assert.equal(greenState.statusColor, '#10b981');
 
 const mediaRes = runMediaBooster({ prompt: 'Create a cinematic studio product video', mediaType: 'video', resolution: '1080p', durationSec: 8 });
 assert.ok(mediaRes.reductionPct > 60 && mediaRes.ffmpegCommand.includes('480'));
-console.log(`   OK (Minimal Diff -${diffRes.reductionPct}%, Tree -${treeRes.reductionPct}%, >10K Red Alert & Media Boost -${mediaRes.reductionPct}% passed!)`);
+
+const wlOff = evaluateWorkloadWithModes({
+  prompt: thaiPrompt,
+  mediaType: 'video',
+  codeSnippet: sampleCode,
+  modes: { text: false, media: false, agent: false },
+});
+const wlText = evaluateWorkloadWithModes({
+  prompt: thaiPrompt,
+  mediaType: 'video',
+  codeSnippet: sampleCode,
+  modes: { text: true, media: false, agent: false },
+});
+const wlTextMedia = evaluateWorkloadWithModes({
+  prompt: thaiPrompt,
+  mediaType: 'video',
+  codeSnippet: sampleCode,
+  modes: { text: true, media: true, agent: false },
+});
+const wlAll = evaluateWorkloadWithModes({
+  prompt: thaiPrompt,
+  mediaType: 'video',
+  codeSnippet: sampleCode,
+  modes: { text: true, media: true, agent: true },
+});
+assert.ok(wlText.boostedTokens < wlOff.boostedTokens, 'Text Boost must lower live tokens');
+assert.ok(wlTextMedia.boostedTokens < wlText.boostedTokens, 'Text+Media Boost must lower live tokens further');
+assert.ok(wlAll.boostedTokens < wlTextMedia.boostedTokens, 'Text+Media+Agent Boost must lower live tokens further');
+assert.ok(wlAll.latencyAfterMs < wlAll.latencyBeforeMs, 'Boosted latency must be lower than No Boost latency');
+console.log(`   OK (Progressive multi-mode drop: ${wlOff.boostedTokens} -> ${wlText.boostedTokens} -> ${wlTextMedia.boostedTokens} -> ${wlAll.boostedTokens} tk, Latency ${wlAll.latencyBeforeMs} -> ${wlAll.latencyAfterMs} ms)`);
 
 console.log('6. Testing Security Hardening (OWASP-LLM01/LLM02 + Non-Privileged Mode + CWE-367 Lock)...');
 const guarded = sanitizePromptBoundary({

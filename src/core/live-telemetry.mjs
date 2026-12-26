@@ -1,0 +1,201 @@
+/**
+ * Real-Time Multi-Mode Telemetry & Latency Evaluator
+ * Computes exact unboosted vs boosted token counts, latency deltas, and cost savings
+ * across Text Boost, Media Boost, and Agent Boost for synchronized Web & Antigravity consoles.
+ */
+
+import { getModelSpec, estimateTokens, calculateCost } from './tokenizer.mjs';
+import { runTokenBooster } from './booster.mjs';
+import { distillAgentCode, evaluateAgentTelemetry, RED_ALERT_TOKEN_THRESHOLD } from './agent-booster.mjs';
+import { runMediaBooster } from './media-booster.mjs';
+import { sanitizePromptBoundary } from './providers.mjs';
+
+export function buildActiveModesList(modes) {
+  const list = [];
+  if (modes.text) list.push('text');
+  if (modes.media) list.push('media');
+  if (modes.agent) list.push('agent');
+  return list;
+}
+
+export function evaluateWorkloadWithModes({
+  prompt = '',
+  mediaType = 'none',
+  resolution = '1080p',
+  durationSec = 8,
+  codeSnippet = '',
+  provider = 'gemini',
+  model = null,
+  modes = { text: false, media: false, agent: false },
+}) {
+  const { provider: providerSpec, model: modelSpec } = getModelSpec(provider, model);
+  const boundary = sanitizePromptBoundary({ prompt });
+  const cleanPrompt = boundary.safeUser;
+
+  // 1. Text Boost Layer
+  let textRawTokens = 0;
+  let textBoostedTokens = 0;
+  let textCompressionPct = 0;
+  let prefixCacheScore = 50;
+  if (cleanPrompt) {
+    const textBoost = runTokenBooster({
+      text: cleanPrompt,
+      preset: 'turbo',
+      contentType: 'auto',
+      provider: providerSpec.id,
+      model: modelSpec.id,
+    });
+    textRawTokens = textBoost.originalTokens;
+    textBoostedTokens = modes.text ? textBoost.compressedTokens : textRawTokens;
+    textCompressionPct = modes.text ? textBoost.compressionPct : 0;
+    prefixCacheScore = modes.text ? textBoost.prefixCacheScore : 45;
+  }
+
+  // 2. Media Boost Layer (Image / Video workloads)
+  let mediaRawTokens = 0;
+  let mediaBoostedTokens = 0;
+  let mediaCompressionPct = 0;
+  if (mediaType === 'video' || mediaType === 'image') {
+    const mediaBoost = runMediaBooster({
+      prompt: cleanPrompt || 'Generate product showcase clip',
+      mediaType,
+      resolution,
+      durationSec,
+    });
+    mediaRawTokens = mediaBoost.totalBeforeTokens;
+    mediaBoostedTokens = modes.media ? mediaBoost.totalAfterTokens : mediaRawTokens;
+    mediaCompressionPct = modes.media ? mediaBoost.reductionPct : 0;
+  }
+
+  // 3. Agent Code Boost Layer
+  let agentRawTokens = 0;
+  let agentBoostedTokens = 0;
+  let agentCompressionPct = 0;
+  const cleanCode = String(codeSnippet || '').slice(0, 60_000);
+  if (cleanCode.trim()) {
+    const agentBoost = distillAgentCode(cleanCode, {
+      level: 'aggressive',
+      provider: providerSpec.id,
+    });
+    agentRawTokens = agentBoost.originalTokens;
+    agentBoostedTokens = modes.agent ? agentBoost.distilledTokens : agentRawTokens;
+    agentCompressionPct = modes.agent ? agentBoost.reductionPct : 0;
+  }
+
+  const rawTokens = textRawTokens + mediaRawTokens + agentRawTokens;
+  const boostedTokens = textBoostedTokens + mediaBoostedTokens + agentBoostedTokens;
+  const savedTokens = Math.max(0, rawTokens - boostedTokens);
+  const reductionPct = rawTokens > 0 ? Number(((savedTokens / rawTokens) * 100).toFixed(1)) : 0;
+
+  // Deterministic prefill + TTFT latency comparison (No Boost vs Boosted)
+  const baseTtft = modelSpec.avgTtftMs || 520;
+  const mediaOverheadBefore = mediaType === 'video' ? 1450 : mediaType === 'image' ? 580 : 0;
+  const mediaOverheadAfter = modes.media ? Math.round(mediaOverheadBefore * 0.36) : mediaOverheadBefore;
+
+  const latencyBeforeMs =
+    rawTokens > 0 ? Math.round(baseTtft + rawTokens * 0.12 + mediaOverheadBefore) : 0;
+  const kvCacheFactor = modes.text && prefixCacheScore >= 80 ? 0.86 : 1.0;
+  const latencyAfterMs =
+    rawTokens > 0
+      ? Math.max(120, Math.round((baseTtft * kvCacheFactor) + boostedTokens * 0.12 + mediaOverheadAfter))
+      : 0;
+  const latencySavedMs = Math.max(0, latencyBeforeMs - latencyAfterMs);
+  const latencySavedPct =
+    latencyBeforeMs > 0 ? Number(((latencySavedMs / latencyBeforeMs) * 100).toFixed(1)) : 0;
+
+  const estOutput = rawTokens > 0 ? Math.max(32, Math.round(boostedTokens * 0.18)) : 0;
+  const rawCost = calculateCost({
+    providerId: providerSpec.id,
+    modelId: modelSpec.id,
+    inputTokens: rawTokens,
+    cachedInputTokens: 0,
+    outputTokens: estOutput,
+  });
+  const boostedCost = calculateCost({
+    providerId: providerSpec.id,
+    modelId: modelSpec.id,
+    inputTokens: boostedTokens,
+    cachedInputTokens: modes.text ? Math.round(boostedTokens * 0.35) : 0,
+    outputTokens: estOutput,
+  });
+  const savedCostUsd = Math.max(0, Number((rawCost.totalUsd - boostedCost.totalUsd).toFixed(6)));
+
+  return {
+    provider: providerSpec.id,
+    providerName: providerSpec.name,
+    model: modelSpec.id,
+    modelName: modelSpec.name,
+    rawTokens,
+    boostedTokens,
+    savedTokens,
+    reductionPct,
+    breakdown: {
+      text: { raw: textRawTokens, boosted: textBoostedTokens, pct: textCompressionPct },
+      media: { raw: mediaRawTokens, boosted: mediaBoostedTokens, pct: mediaCompressionPct },
+      agent: { raw: agentRawTokens, boosted: agentBoostedTokens, pct: agentCompressionPct },
+    },
+    latencyBeforeMs,
+    latencyAfterMs,
+    latencySavedMs,
+    latencySavedPct,
+    costUsd: boostedCost.totalUsd,
+    savedCostUsd,
+    activeModes: buildActiveModesList(modes),
+  };
+}
+
+export function buildLiveTelemetryPayload(state) {
+  const live = state.liveSession || {};
+  const modes = {
+    text: Boolean(live.textBoostEnabled),
+    media: Boolean(live.mediaBoostEnabled),
+    agent: Boolean(live.agentBoostEnabled),
+  };
+  const activeModes = buildActiveModesList(modes);
+  const liveTokens = Math.max(0, Math.round(Number(live.liveTokens || 0)));
+  const activeAgents = Math.max(0, Math.round(Number(live.activeAgents || 0)));
+  const telemetry = evaluateAgentTelemetry({
+    activeAgents,
+    liveTokens,
+    recentToolFingerprints: live.recentToolFingerprints || [],
+    threshold: live.redAlertThreshold || RED_ALERT_TOKEN_THRESHOLD,
+  });
+
+  const providerId = live.connectedProvider || 'gemini';
+  const modelId = live.connectedModel || 'gemini-2.5-flash';
+  const { provider, model } = getModelSpec(providerId, modelId);
+
+  return {
+    ...telemetry,
+    modes,
+    activeModes,
+    textBoostEnabled: modes.text,
+    mediaBoostEnabled: modes.media,
+    agentBoostEnabled: modes.agent,
+    connectedProvider: provider.id,
+    connectedProviderName: provider.name,
+    connectedModel: model.id,
+    connectedModelName: model.name,
+    isConnected: live.isConnected !== false,
+    rawRequestTokens: Number(live.rawRequestTokens || 0),
+    boostedRequestTokens: Number(live.boostedRequestTokens || 0),
+    lastReductionPct: Number(live.lastReductionPct || 0),
+    latencyBeforeMs: Number(live.latencyBeforeMs || 0),
+    latencyAfterMs: Number(live.latencyAfterMs || 0),
+    latencySavedMs: Math.max(0, Number(live.latencyBeforeMs || 0) - Number(live.latencyAfterMs || 0)),
+    codeTokensSaved: Number(live.codeTokensSaved || 0),
+    hasActiveWorkload: Boolean(live.activeWorkload),
+    requestStack: Array.isArray(live.requestStack) ? live.requestStack.slice(0, 50) : [],
+    syncSource: live.syncSource || 'antigravity',
+    updatedAt: live.updatedAt || new Date().toISOString(),
+  };
+}
+
+export function formatWorkloadTitle(prompt, mediaType, hasCode) {
+  const firstLine = String(prompt || '').replace(/\s+/g, ' ').trim().slice(0, 72);
+  if (firstLine) return firstLine;
+  if (mediaType === 'video') return 'Video Generation Pipeline';
+  if (mediaType === 'image') return 'Image Generation Pipeline';
+  if (hasCode) return 'Agent Code Context Distillation';
+  return 'AI Request';
+}

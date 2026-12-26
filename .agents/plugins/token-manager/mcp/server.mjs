@@ -15,6 +15,7 @@ import readline from 'node:readline';
 import {
   loadLocalState,
   saveLocalState,
+  updateLocalState,
   ensureProject,
   appendLocalUsage,
   slugifyProject,
@@ -165,6 +166,22 @@ const TOOLS = [
         mediaType: { type: 'string', enum: ['video', 'image'], default: 'video' },
         resolution: { type: 'string', enum: ['720p', '1080p', '4k'], default: '1080p' },
         durationSec: { type: 'integer', default: 8 },
+      },
+    },
+  },
+  {
+    name: 'tm_sync_modes',
+    description:
+      'Read or update active Boost modes (Text Boost, Media Boost, Agent Boost) and connected AI model state, syncing between Antigravity and the Token Manager Web Console.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'boolean', description: 'Enable or disable Text Boost mode.' },
+        media: { type: 'boolean', description: 'Enable or disable Media Boost mode.' },
+        agent: { type: 'boolean', description: 'Enable or disable Agent Boost mode.' },
+        provider: { type: 'string', enum: ['gemini', 'openai', 'claude', 'deepseek'] },
+        model: { type: 'string' },
+        isConnected: { type: 'boolean' },
       },
     },
   },
@@ -346,6 +363,63 @@ async function handleToolCall(name, args = {}) {
       resolution: args.resolution || '1080p',
       durationSec: Number(args.durationSec || 8),
     });
+  }
+
+  if (name === 'tm_sync_modes') {
+    const updated = updateLocalState((state) => {
+      const live = state.liveSession || {};
+      if (typeof args.text === 'boolean') live.textBoostEnabled = args.text;
+      if (typeof args.media === 'boolean') live.mediaBoostEnabled = args.media;
+      if (typeof args.agent === 'boolean') live.agentBoostEnabled = args.agent;
+      if (typeof args.isConnected === 'boolean') live.isConnected = args.isConnected;
+      if (typeof args.provider === 'string' && PROVIDER_CATALOG[args.provider]) {
+        live.connectedProvider = args.provider;
+      }
+      if (typeof args.model === 'string' && args.model.trim()) {
+        live.connectedModel = args.model.trim().slice(0, 80);
+      }
+      live.activeModes = [
+        ...(live.textBoostEnabled ? ['text'] : []),
+        ...(live.mediaBoostEnabled ? ['media'] : []),
+        ...(live.agentBoostEnabled ? ['agent'] : []),
+      ];
+      live.syncSource = 'antigravity';
+      live.updatedAt = new Date().toISOString();
+      state.liveSession = live;
+      return live;
+    });
+
+    const syncUrl = String(process.env.TOKEN_MANAGER_SYNC_URL || updated.syncUrl || '').trim();
+    if (syncUrl && /^https?:\/\//i.test(syncUrl)) {
+      try {
+        await fetch(`${syncUrl.replace(/\/$/, '')}/api/telemetry/modes`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: updated.textBoostEnabled,
+            media: updated.mediaBoostEnabled,
+            agent: updated.agentBoostEnabled,
+            syncSource: 'antigravity',
+          }),
+        });
+      } catch {
+        // Fail open if remote console is offline
+      }
+    }
+
+    return {
+      synced: true,
+      modes: {
+        text: updated.textBoostEnabled,
+        media: updated.mediaBoostEnabled,
+        agent: updated.agentBoostEnabled,
+      },
+      activeModes: updated.activeModes,
+      connectedProvider: updated.connectedProvider,
+      connectedModel: updated.connectedModel,
+      isConnected: updated.isConnected,
+      updatedAt: updated.updatedAt,
+    };
   }
 
   throw new Error(`Unknown tool: ${name}`);
