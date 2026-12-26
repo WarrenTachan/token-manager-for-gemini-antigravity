@@ -1,6 +1,6 @@
 /**
- * Token Manager (Local-First MIT Edition) — Zero-innerHTML DOM Controller
- * Uses pure document.createElement + textContent exclusively (zero DOM XSS sinks).
+ * Token Manager (Local-First MIT Edition) — Safe DOM Controller
+ * Uses pure document.createElement + textContent exclusively.
  */
 
 const ARC_LEN = 320.44;
@@ -100,7 +100,7 @@ const state = {
 const $ = (id) => document.getElementById(id);
 
 /**
- * Pure safe DOM element builder (never uses innerHTML).
+ * Pure safe DOM element builder using createElement + textContent.
  */
 function h(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
