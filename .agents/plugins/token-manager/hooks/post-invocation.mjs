@@ -51,8 +51,8 @@ if (userText && Number(payload.invocationNum || 0) === 0) {
     projectName: project.name,
     commandTitle: userText.replace(/\s+/g, ' ').slice(0, 100) || 'Agent Turn',
     commandType: 'chat',
-    provider: project.defaultProvider,
-    model: project.defaultModel,
+    provider: 'antigravity',
+    model: 'antigravity-agent',
     rawInputTokens: boost.originalTokens,
     boostedInputTokens: boost.compressedTokens,
     outputTokens: estOutput,
@@ -63,6 +63,30 @@ if (userText && Number(payload.invocationNum || 0) === 0) {
     savedCostUsd: Math.max(0, Number((rawCost.totalUsd - netCost.totalUsd).toFixed(6))),
     status: boost.savedTokens > 0 ? 'boosted' : 'completed',
   });
+
+  const syncUrl = String(process.env.TOKEN_MANAGER_SYNC_URL || state.liveSession?.syncUrl || '').trim();
+  if (syncUrl && /^https?:\/\//i.test(syncUrl)) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1800);
+      await fetch(`${syncUrl.replace(/\/$/, '')}/api/telemetry/agents`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          agentId: `antigravity-${String(payload.conversationId || 'session').slice(-8)}`,
+          title: userText.replace(/\s+/g, ' ').slice(0, 64) || 'Antigravity Agent Turn',
+          prompt: userText.slice(0, 20_000),
+          status: 'running',
+          provider: 'antigravity',
+          model: 'antigravity-agent',
+        }),
+      });
+      clearTimeout(timer);
+    } catch {
+      // Fail open so hook never delays or blocks Antigravity
+    }
+  }
 }
 
 process.stdout.write(JSON.stringify({ injectSteps: [], terminationBehavior: '' }));

@@ -89,7 +89,7 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, edition: 'free-local-first', version: '1.1.3' });
+  res.json({ ok: true, edition: 'free-local-first', version: '1.1.4' });
 });
 
 app.get('/api/providers', (_req, res) => {
@@ -312,7 +312,7 @@ app.post('/api/telemetry/connect', (req, res) => {
     const payload = updateLocalState((state) => {
       const live = state.liveSession;
       if (typeof body.isConnected === 'boolean') live.isConnected = body.isConnected;
-      if (typeof body.provider === 'string' && ALLOWED_PROVIDERS.has(body.provider)) {
+      if (typeof body.provider === 'string' && (body.provider === 'antigravity' || ALLOWED_PROVIDERS.has(body.provider))) {
         live.connectedProvider = body.provider;
       }
       if (typeof body.model === 'string' && body.model.trim()) {
@@ -369,7 +369,7 @@ app.post('/api/telemetry/agents', (req, res) => {
         mediaType,
         codeSnippet,
         status,
-        provider: ALLOWED_PROVIDERS.has(body.provider) ? body.provider : null,
+        provider: body.provider === 'antigravity' || ALLOWED_PROVIDERS.has(body.provider) ? body.provider : null,
         model: typeof body.model === 'string' ? body.model.slice(0, 80) : null,
       })
     );

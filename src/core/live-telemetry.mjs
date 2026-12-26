@@ -236,9 +236,16 @@ export function buildLiveTelemetryPayload(state) {
     threshold: live.redAlertThreshold || RED_ALERT_TOKEN_THRESHOLD,
   });
 
-  const providerId = live.connectedProvider || 'gemini';
-  const modelId = live.connectedModel || 'gemini-2.5-flash';
-  const { provider, model } = getModelSpec(providerId, modelId);
+  const providerId = live.connectedProvider || 'antigravity';
+  const modelId = live.connectedModel || 'antigravity-agent';
+  const isAntigravity = providerId === 'antigravity' || modelId === 'antigravity-agent';
+  const resolvedSpec = isAntigravity
+    ? {
+        provider: { id: 'antigravity', name: 'Antigravity' },
+        model: { id: 'antigravity-agent', name: 'Antigravity' },
+      }
+    : getModelSpec(providerId, modelId);
+  const { provider, model } = resolvedSpec;
 
   const latencyBeforeMs = Math.max(0, Math.round(Number(live.latencyBeforeMs || 0)));
   const latencyAfterMs = Math.max(0, Math.round(Number(live.latencyAfterMs || 0)));
