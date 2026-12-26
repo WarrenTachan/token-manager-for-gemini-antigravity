@@ -1,6 +1,6 @@
 /**
- * Token Manager (Local-First Free Edition) — Frontend Controller
- * Persists all data strictly locally via /api/local/* (zero cloud telemetry).
+ * Token Manager (Local-First MIT Edition) — Zero-innerHTML DOM Controller
+ * Uses pure document.createElement + textContent exclusively (zero DOM XSS sinks).
  */
 
 const ARC_LEN = 320.44;
@@ -14,48 +14,68 @@ const PROVIDER_META = {
 };
 
 const DEMO_WORKBENCH_TEXT = [
-  'Hello! Could you please help review our checkout module performance as thoroughly as possible?',
-  'It is important to note that we need to verify session expiry handling in order to keep latency low.',
-  'Basically, please also suggest database index improvements and step by step caching tips. Thank you so much in advance!',
+  'Hello! Could you please help review our checkout module latency?',
+  'It is important to note that we need to verify session expiry handling.',
+  'Basically, please suggest database index improvements and caching steps. Thank you!',
 ].join('\n');
 
-const SAMPLE_AGENT_CODE = `/**
- * Multi-agent repository analyzer service
- */
-import express from 'express';
-import fs from 'node:fs';
+const SAMPLE_AGENT_CODE = [
+  'import express from "express";',
+  'import fs from "node:fs";',
+  '',
+  'export async function inspectWorkspaceFiles(paths) {',
+  '  console.log("Inspecting files:", paths.length);',
+  '  const summaries = [];',
+  '  for (const filePath of paths) {',
+  '    const raw = fs.readFileSync(filePath, "utf8");',
+  '    const lines = raw.split("\\n").length;',
+  '    summaries.push({ filePath, lines, bytes: raw.length });',
+  '  }',
+  '  return summaries;',
+  '}',
+].join('\n');
 
-export async function inspectWorkspaceFiles(paths) {
-  console.log('Inspecting workspace files:', paths.length);
-  const summaries = [];
-  for (const filePath of paths) {
-    const raw = fs.readFileSync(filePath, 'utf8');
-    const lines = raw.split('\\n').length;
-    console.debug('Read file:', filePath, lines);
-    summaries.push({ filePath, lines, bytes: raw.length });
-  }
-  return summaries;
-}
-
-export function formatAgentPayload(summaries) {
-  return JSON.stringify({ count: summaries.length, summaries }, null, 2);
-}`;
-
-const SAMPLE_REPO_TREE = `node_modules/express/index.js
-.git/HEAD
-dist/bundle.js
-package-lock.json
-src/core/tokenizer.mjs
-src/core/booster.mjs
-src/core/agent-booster.mjs
-src/core/media-booster.mjs
-server.js`;
+const SAMPLE_REPO_TREE = [
+  'node_modules/express/index.js',
+  '.git/HEAD',
+  'dist/bundle.js',
+  'package-lock.json',
+  'src/core/tokenizer.mjs',
+  'src/core/booster.mjs',
+  'src/core/agent-booster.mjs',
+  'src/core/media-booster.mjs',
+  'server.js',
+].join('\n');
 
 const CONSOLE_MODES = {
-  off: { label: 'Standby', targetPct: 0, color: '#64748b', grad: 'url(#arcGradAgent)', desc: 'Live monitor active · Turns RED automatically above 10,000 tokens.' },
-  text: { label: 'Text Boost', targetPct: 48, color: '#10b981', grad: 'url(#arcGradText)', desc: 'Text Boost active: 5-Stage Semantic Pruner + KV Prefix-Cache alignment.' },
-  media: { label: 'Media Boost', targetPct: 72, color: '#06b6d4', grad: 'url(#arcGradMedia)', desc: 'Media Boost active: 480p 2fps Pre-Sampler + Draft-First + Max-2 Retry Cap.' },
-  agent: { label: 'Agent Boost', targetPct: 68, color: '#10b981', grad: 'url(#arcGradAgent)', desc: 'Agent Boost active: Real Code Distiller + Diff-Only Deltas + Loop Circuit Breaker.' },
+  off: {
+    label: 'Standby',
+    targetPct: 0,
+    color: '#64748b',
+    grad: 'url(#arcGradAgent)',
+    desc: 'Live monitor active · Turns RED above 10,000 tokens.',
+  },
+  text: {
+    label: 'Text Boost',
+    targetPct: 48,
+    color: '#10b981',
+    grad: 'url(#arcGradText)',
+    desc: 'Text Boost active: 5-Stage Pruner + KV Prefix-Cache alignment.',
+  },
+  media: {
+    label: 'Media Boost',
+    targetPct: 72,
+    color: '#06b6d4',
+    grad: 'url(#arcGradMedia)',
+    desc: 'Media Boost active: 480p 2fps pre-sampler + Draft-First + Max-2 retry cap.',
+  },
+  agent: {
+    label: 'Agent Boost',
+    targetPct: 68,
+    color: '#10b981',
+    grad: 'url(#arcGradAgent)',
+    desc: 'Agent Boost active: Code Distiller + Diff Deltas + Loop Circuit Breaker.',
+  },
 };
 
 const state = {
@@ -79,27 +99,54 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 
-function escapeHtml(str) {
-  return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/**
+ * Pure safe DOM element builder (never uses innerHTML).
+ */
+function h(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'className') node.className = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(node.style, v);
+    else if (k === 'onClick') node.addEventListener('click', v);
+    else if (k === 'value') node.value = String(v);
+    else node.setAttribute(k, String(v));
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    if (typeof child === 'string' || typeof child === 'number') {
+      node.appendChild(document.createTextNode(String(child)));
+    } else {
+      node.appendChild(child);
+    }
+  }
+  return node;
 }
-function fmtNum(n) { return Math.round(Number(n || 0)).toLocaleString('en-US'); }
+
+function replaceContent(container, ...nodes) {
+  container.replaceChildren(...nodes.flat().filter(Boolean));
+}
+
+function fmtNum(n) {
+  return Math.round(Number(n || 0)).toLocaleString('en-US');
+}
+
 function fmtCompact(n) {
   const v = Number(n || 0);
   if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
   if (v >= 1000) return `${(v / 1000).toFixed(1)}K`;
   return String(Math.round(v));
 }
+
 function fmtUsd(n) {
   const val = Number(n || 0);
   return val < 0.01 && val > 0 ? `$${val.toFixed(5)}` : `$${val.toFixed(3)}`;
 }
 
 function showToast(msg, isError = false) {
-  const el = document.createElement('div');
-  el.className = `toast${isError ? ' error' : ''}`;
-  el.textContent = msg;
-  $('toastContainer').appendChild(el);
-  setTimeout(() => el.remove(), 3800);
+  const toast = h('div', { className: isError ? 'toast error' : 'toast' }, msg);
+  $('toastContainer').appendChild(toast);
+  setTimeout(() => toast.remove(), 3800);
 }
 
 // ===== Gauge & >10K RED ALERT =====
@@ -110,9 +157,14 @@ function renderGauge(pctVal) {
   const angle = -90 + (clamped / 100) * 180;
   $('gaugeArc').style.strokeDashoffset = offset.toFixed(2);
   $('gaugeNeedle').style.transform = `rotate(${angle.toFixed(1)}deg)`;
+
   const rounded = Math.round(clamped);
   const isRed = state.liveTokens > RED_THRESHOLD;
-  $('gaugePct').textContent = isRed ? `${(state.liveTokens / 1000).toFixed(1)}K` : rounded > 0 ? `-${rounded}%` : '0%';
+  $('gaugePct').textContent = isRed
+    ? `${(state.liveTokens / 1000).toFixed(1)}K`
+    : rounded > 0
+      ? `-${rounded}%`
+      : '0%';
   $('ghostPct').textContent = isRed ? 'RED ALERT' : rounded > 0 ? `-${rounded}%` : '0%';
 }
 
@@ -120,13 +172,18 @@ function animateGaugeTo(targetPct) {
   if (state.animFrame) cancelAnimationFrame(state.animFrame);
   const startVal = state.displayPct;
   const startTime = performance.now();
+
   function tick(now) {
     const t = Math.min(1, (now - startTime) / 420);
     const eased = 1 - Math.pow(1 - t, 3);
     state.displayPct = startVal + (targetPct - startVal) * eased;
     renderGauge(state.displayPct);
-    if (t < 1) state.animFrame = requestAnimationFrame(tick);
-    else { state.displayPct = targetPct; renderGauge(state.displayPct); }
+    if (t < 1) {
+      state.animFrame = requestAnimationFrame(tick);
+    } else {
+      state.displayPct = targetPct;
+      renderGauge(state.displayPct);
+    }
   }
   state.animFrame = requestAnimationFrame(tick);
 }
@@ -146,7 +203,8 @@ function syncCockpitUI() {
   $('ghostTokens').textContent = formattedLive;
   $('ghostTokens').style.color = isRed ? '#f43f5e' : '#10b981';
 
-  $('dashLiveText').textContent = `${state.activeAgents} Agents · ${formattedLive}${isRed ? ' · >10K ALERT' : ''}`;
+  const suffix = isRed ? ' · >10K ALERT' : '';
+  $('dashLiveText').textContent = `${state.activeAgents} Agents · ${formattedLive}${suffix}`;
   $('dashLivePill').style.borderColor = isRed ? '#f43f5e' : '';
   $('dashLivePill').style.color = isRed ? '#f43f5e' : '';
   $('dashLiveLed').style.backgroundColor = isRed ? '#f43f5e' : '#10b981';
@@ -159,11 +217,12 @@ function syncCockpitUI() {
   $('topStatusLabel').textContent = isRed ? '>10K RED ALERT' : cfg.label;
   $('topStatusPill').style.borderColor = isOn ? accent : '';
   $('topStatusPill').style.color = isOn ? accent : '';
-  ['topStatusLed', 'ghostLed'].forEach((id) => {
+
+  for (const id of ['topStatusLed', 'ghostLed']) {
     $(id).style.backgroundColor = accent;
     $(id).style.color = accent;
     $(id).classList.toggle('led-pulse', isOn);
-  });
+  }
   $('agentDot').style.backgroundColor = isRed ? '#f43f5e' : '#06b6d4';
   $('agentDot').style.color = isRed ? '#f43f5e' : '#06b6d4';
   $('topLogoWrap').style.boxShadow = isOn ? `0 0 18px ${accent}55` : 'none';
@@ -180,21 +239,23 @@ function syncCockpitUI() {
 
   const statusEl = $('consoleStatusLine');
   statusEl.textContent = isRed
-    ? 'RED ALERT (>10,000 tk): Tap Agent Boost to distill active code & cut load.'
+    ? 'RED ALERT (>10,000 tk): Tap Agent Boost to distill code & cut load.'
     : cfg.desc;
   statusEl.style.color = isRed ? '#f43f5e' : '';
   statusEl.style.fontWeight = isRed ? '700' : '';
 
-  ['btnTextBoost', 'btnMediaBoost', 'btnAgentBoost'].forEach((id) => {
+  for (const id of ['btnTextBoost', 'btnMediaBoost', 'btnAgentBoost']) {
     const b = $(id);
     const selected = b.dataset.mode === state.activeMode;
     const tileAccent = id === 'btnAgentBoost' && isRed ? '#f43f5e' : cfg.color;
-    b.style.borderColor = selected || (id === 'btnAgentBoost' && isRed) ? tileAccent : '';
-    b.style.boxShadow = selected || (id === 'btnAgentBoost' && isRed) ? `0 0 18px ${tileAccent}38` : 'none';
+    const highlight = selected || (id === 'btnAgentBoost' && isRed);
+    b.style.borderColor = highlight ? tileAccent : '';
+    b.style.boxShadow = highlight ? `0 0 18px ${tileAccent}38` : 'none';
     b.style.backgroundColor = selected ? `${tileAccent}1c` : '';
-  });
+  }
 
-  animateGaugeTo(isRed ? Math.min(98, (state.liveTokens / 14500) * 100) : cfg.targetPct);
+  const targetAngle = isRed ? Math.min(98, (state.liveTokens / 14500) * 100) : cfg.targetPct;
+  animateGaugeTo(targetAngle);
 }
 
 async function triggerConsoleMode(mode) {
@@ -204,14 +265,18 @@ async function triggerConsoleMode(mode) {
       const resp = await fetch('/api/agent-boost', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'distill_code', source: SAMPLE_AGENT_CODE, level: 'aggressive' }),
+        body: JSON.stringify({
+          action: 'distill_code',
+          source: SAMPLE_AGENT_CODE,
+          level: 'aggressive',
+        }),
       });
       const res = await resp.json();
       const pct = Math.round(res.reductionPct || 68);
       CONSOLE_MODES.agent.targetPct = pct;
       $('subAgentBoost').textContent = `-${pct}%`;
       state.liveTokens = Math.max(1900, Math.round(state.liveTokens * (1 - pct / 100)));
-      showToast(`Agent Boost distilled code context by -${pct}% (${res.originalTokens} → ${res.distilledTokens} tk)`);
+      showToast(`Agent Boost distilled code by -${pct}% (${res.originalTokens} -> ${res.distilledTokens} tk)`);
     } catch {}
     syncCockpitUI();
     return;
@@ -223,14 +288,19 @@ async function triggerConsoleMode(mode) {
       const resp = await fetch('/api/media-boost', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: $('mediaPromptInput').value, mediaType: 'video', resolution: '1080p', durationSec: 8 }),
+        body: JSON.stringify({
+          prompt: $('mediaPromptInput').value,
+          mediaType: 'video',
+          resolution: '1080p',
+          durationSec: 8,
+        }),
       });
       const res = await resp.json();
       const pct = Math.min(89, Math.round(res.reductionPct || 72));
       CONSOLE_MODES.media.targetPct = pct;
       $('subMediaBoost').textContent = `-${pct}%`;
       state.liveTokens = Math.max(2100, Math.round(state.liveTokens * 0.36));
-      showToast(`Media Boost active (-${pct}% media tokens)`);
+      showToast(`Media Boost active (est. -${pct}% media tokens)`);
     }
     syncCockpitUI();
     return;
@@ -242,14 +312,18 @@ async function triggerConsoleMode(mode) {
       const resp = await fetch('/api/boost', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: DEMO_WORKBENCH_TEXT, preset: 'turbo', provider: 'deepseek' }),
+        body: JSON.stringify({
+          text: DEMO_WORKBENCH_TEXT,
+          preset: 'turbo',
+          provider: 'deepseek',
+        }),
       });
       const res = await resp.json();
       const pct = Math.max(35, Math.round(res.compressionPct || 48));
       CONSOLE_MODES.text.targetPct = pct;
       $('subTextBoost').textContent = `-${pct}%`;
       state.liveTokens = Math.max(2400, Math.round(state.liveTokens * 0.54));
-      showToast(`Text Boost active (-${pct}% prompt tokens)`);
+      showToast(`Text Boost active (-${pct}% input tokens)`);
     }
     syncCockpitUI();
   }
@@ -257,11 +331,14 @@ async function triggerConsoleMode(mode) {
 
 function triggerBurstLoad() {
   state.activeAgents = Math.min(9, state.activeAgents + 2);
-  state.liveTokens = state.liveTokens < RED_THRESHOLD ? 11420 + Math.floor(Math.random() * 1900) : state.liveTokens + 1850;
+  state.liveTokens =
+    state.liveTokens < RED_THRESHOLD
+      ? 11420 + Math.floor(Math.random() * 1900)
+      : state.liveTokens + 1850;
   syncCockpitUI();
 }
 
-// ===== Local State Sync =====
+// ===== Local State Rendering (100% Pure DOM) =====
 
 async function refreshLocalState() {
   try {
@@ -278,10 +355,13 @@ function populateModelSelect(providerSelectId, modelSelectId, preferredModel = n
   const providerId = $(providerSelectId).value;
   const models = state.providersCatalog[providerId]?.models || [];
   const select = $(modelSelectId);
-  select.innerHTML = models
-    .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)} ($${m.inputPer1M}/1M in)</option>`)
-    .join('');
-  if (preferredModel && models.some((m) => m.id === preferredModel)) select.value = preferredModel;
+  const options = models.map((m) =>
+    h('option', { value: m.id }, `${m.name} ($${m.inputPer1M}/1M in)`)
+  );
+  replaceContent(select, options);
+  if (preferredModel && models.some((m) => m.id === preferredModel)) {
+    select.value = preferredModel;
+  }
 }
 
 function getAggregateStats() {
@@ -313,155 +393,262 @@ function renderDashboard() {
   $('kpiUsedTokens').textContent = fmtNum(stats.totalUsed);
   $('kpiCommandCount').textContent = `${fmtNum(stats.totalCmds)} commands · ${state.projects.length} projects`;
   $('kpiSavedTokens').textContent = fmtNum(stats.totalSaved);
-  $('kpiSavedPct').innerHTML = `Average <strong>${stats.avgSavedPct}%</strong> saved`;
+  replaceContent($('kpiSavedPct'), 'Average ', h('strong', {}, `${stats.avgSavedPct}%`), ' saved');
   $('kpiNetCost').textContent = fmtUsd(stats.totalCost);
-  $('kpiCostSaved').innerHTML = `Saved <strong>${fmtUsd(stats.totalSavedCost)}</strong>`;
+  replaceContent($('kpiCostSaved'), 'Saved ', h('strong', {}, fmtUsd(stats.totalSavedCost)));
   $('kpiCacheRate').textContent = `${stats.cacheRate}%`;
   $('kpiSpeedupMeta').textContent = `${fmtCompact(stats.totalCache)} cached tokens`;
 
   $('shareCardPct').textContent = `-${stats.avgSavedPct}%`;
-  $('shareCardDetail').textContent = `${fmtNum(stats.totalSaved)} tokens (${fmtUsd(stats.totalSavedCost)} saved) across Gemini, ChatGPT, Claude & DeepSeek`;
+  $('shareCardDetail').textContent =
+    `${fmtNum(stats.totalSaved)} tokens (${fmtUsd(stats.totalSavedCost)} saved) across Gemini, ChatGPT, Claude & DeepSeek`;
 
-  $('dashboardProjectsList').innerHTML = state.projects
-    .map((p) => {
-      const pct = p.tokenBudget > 0 ? Math.min(100, (p.usedTokens / p.tokenBudget) * 100) : 0;
-      const barClass = pct >= 100 ? 'danger' : pct >= (p.warnThresholdPct || 80) ? 'warn' : '';
-      const modeBadge = p.enforcementMode === 'hard_stop' ? '<span class="badge badge-rose">Hard Stop</span>' : p.enforcementMode === 'auto_boost' ? '<span class="badge badge-emerald">Auto-Boost</span>' : '<span class="badge badge-amber">Warn Only</span>';
-      const provColor = PROVIDER_META[p.defaultProvider]?.color || '#06b6d4';
-      return `
-        <div class="project-item">
-          <div class="project-item-top">
-            <div class="project-name"><span class="provider-dot" style="background:${provColor}"></span>${escapeHtml(p.name)}</div>
-            <div style="display:flex;gap:6px;"><span class="badge badge-cyan">${escapeHtml(p.boosterPreset)}</span>${modeBadge}</div>
-          </div>
-          <div class="progress-track"><div class="progress-fill ${barClass}" style="width:${pct.toFixed(1)}%"></div></div>
-          <div class="project-meta-row num-metric">
-            <span>${fmtNum(p.usedTokens)} / ${fmtNum(p.tokenBudget)} tk (${pct.toFixed(1)}%)</span>
-            <span style="color:var(--emerald);">Saved ${fmtNum(p.savedTokens)} tk · ${fmtUsd(p.savedCostUsd)}</span>
-          </div>
-        </div>
-      `;
-    })
-    .join('');
+  // Projects list
+  const projectNodes = state.projects.map((p) => {
+    const pct = p.tokenBudget > 0 ? Math.min(100, (p.usedTokens / p.tokenBudget) * 100) : 0;
+    const barClass = pct >= 100 ? 'progress-fill danger' : pct >= (p.warnThresholdPct || 80) ? 'progress-fill warn' : 'progress-fill';
+    const modeClass =
+      p.enforcementMode === 'hard_stop'
+        ? 'badge badge-rose'
+        : p.enforcementMode === 'auto_boost'
+          ? 'badge badge-emerald'
+          : 'badge badge-amber';
+    const provColor = PROVIDER_META[p.defaultProvider]?.color || '#06b6d4';
 
+    return h(
+      'div',
+      { className: 'project-item' },
+      h(
+        'div',
+        { className: 'project-item-top' },
+        h(
+          'div',
+          { className: 'project-name' },
+          h('span', { className: 'provider-dot', style: { background: provColor } }),
+          p.name
+        ),
+        h(
+          'div',
+          { style: { display: 'flex', gap: '6px' } },
+          h('span', { className: 'badge badge-cyan' }, p.boosterPreset),
+          h('span', { className: modeClass }, p.enforcementMode)
+        )
+      ),
+      h(
+        'div',
+        { className: 'progress-track' },
+        h('div', { className: barClass, style: { width: `${pct.toFixed(1)}%` } })
+      ),
+      h(
+        'div',
+        { className: 'project-meta-row num-metric' },
+        h('span', {}, `${fmtNum(p.usedTokens)} / ${fmtNum(p.tokenBudget)} tk (${pct.toFixed(1)}%)`),
+        h('span', { style: { color: 'var(--emerald)' } }, `Saved ${fmtNum(p.savedTokens)} tk · ${fmtUsd(p.savedCostUsd)}`)
+      )
+    );
+  });
+  replaceContent($('dashboardProjectsList'), projectNodes);
+
+  // Provider breakdown
   const provTotals = { gemini: 0, openai: 0, claude: 0, deepseek: 0 };
   for (const log of state.logs) {
-    if (provTotals[log.provider] !== undefined) provTotals[log.provider] += (log.boostedInputTokens || 0) + (log.outputTokens || 0);
+    if (provTotals[log.provider] !== undefined) {
+      provTotals[log.provider] += (log.boostedInputTokens || 0) + (log.outputTokens || 0);
+    }
   }
   const grandProv = Object.values(provTotals).reduce((a, b) => a + b, 0) || 1;
-  $('providerBreakdownBox').innerHTML = Object.entries(PROVIDER_META)
-    .map(([pid, meta]) => {
-      const val = provTotals[pid] || 0;
-      const pct = ((val / grandProv) * 100).toFixed(1);
-      return `
-        <div class="provider-bar-row">
-          <div class="provider-bar-head"><span><span class="provider-dot" style="background:${meta.color};margin-right:6px;"></span>${meta.name}</span><span class="num-metric">${fmtNum(val)} tk (${pct}%)</span></div>
-          <div class="progress-track" style="height:7px;"><div class="progress-fill" style="width:${pct}%;background:${meta.color};"></div></div>
-        </div>
-      `;
-    })
-    .join('');
+  const provNodes = Object.entries(PROVIDER_META).map(([pid, meta]) => {
+    const val = provTotals[pid] || 0;
+    const pct = ((val / grandProv) * 100).toFixed(1);
+    return h(
+      'div',
+      { className: 'provider-bar-row' },
+      h(
+        'div',
+        { className: 'provider-bar-head' },
+        h(
+          'span',
+          {},
+          h('span', { className: 'provider-dot', style: { background: meta.color, marginRight: '6px' } }),
+          meta.name
+        ),
+        h('span', { className: 'num-metric' }, `${fmtNum(val)} tk (${pct}%)`)
+      ),
+      h(
+        'div',
+        { className: 'progress-track', style: { height: '7px' } },
+        h('div', { className: 'progress-fill', style: { width: `${pct}%`, background: meta.color } })
+      )
+    );
+  });
+  replaceContent($('providerBreakdownBox'), provNodes);
 
+  // Per-command table
   const fProj = $('filterProject').value;
   const fProv = $('filterProvider').value;
-  const filtered = state.logs.filter((l) => (fProj === 'all' || l.projectSlug === fProj) && (fProv === 'all' || l.provider === fProv));
-  $('usageTableBody').innerHTML = filtered.length
-    ? filtered
-        .slice(0, 50)
-        .map((l) => {
-          const provColor = PROVIDER_META[l.provider]?.color || '#06b6d4';
-          const pctSaved = l.rawInputTokens > 0 ? Math.round((l.savedTokens / l.rawInputTokens) * 100) : 0;
-          return `
-            <tr>
-              <td><div style="font-weight:600;">${escapeHtml(l.commandTitle)}</div><div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(l.commandType)} · ${escapeHtml(l.boosterPreset)}</div></td>
-              <td>${escapeHtml(l.projectName)}</td>
-              <td class="mono" style="font-size:12px;"><span class="provider-dot" style="background:${provColor};margin-right:5px;"></span>${escapeHtml(l.model)}</td>
-              <td class="num-metric" style="font-size:12px;">${fmtNum(l.rawInputTokens)} → <strong>${fmtNum(l.boostedInputTokens)}</strong> <span style="color:var(--text-muted);">+${fmtNum(l.outputTokens)} out</span></td>
-              <td class="num-metric" style="color:var(--emerald);font-weight:700;">-${fmtNum(l.savedTokens)} (${pctSaved}%)</td>
-              <td class="num-metric" style="font-size:12px;">${fmtUsd(l.costUsd)}</td>
-              <td><span class="badge badge-emerald">${escapeHtml(l.status)}</span></td>
-            </tr>
-          `;
-        })
-        .join('')
-    : `<tr><td colspan="7" style="text-align:center;color:var(--text-secondary);padding:22px;">No commands recorded yet. Run a request in AI Gateway or via Antigravity hooks.</td></tr>`;
+  const filtered = state.logs.filter(
+    (l) => (fProj === 'all' || l.projectSlug === fProj) && (fProv === 'all' || l.provider === fProv)
+  );
+
+  if (!filtered.length) {
+    const emptyRow = h(
+      'tr',
+      {},
+      h(
+        'td',
+        { colspan: '7', style: { textAlign: 'center', color: 'var(--text-secondary)', padding: '22px' } },
+        'No commands recorded yet. Run a request in AI Gateway or via Antigravity hooks.'
+      )
+    );
+    replaceContent($('usageTableBody'), emptyRow);
+    return;
+  }
+
+  const rows = filtered.slice(0, 50).map((l) => {
+    const provColor = PROVIDER_META[l.provider]?.color || '#06b6d4';
+    const pctSaved = l.rawInputTokens > 0 ? Math.round((l.savedTokens / l.rawInputTokens) * 100) : 0;
+    return h(
+      'tr',
+      {},
+      h(
+        'td',
+        {},
+        h('div', { style: { fontWeight: '600' } }, l.commandTitle),
+        h('div', { style: { fontSize: '11.5px', color: 'var(--text-muted)' } }, `${l.commandType} · ${l.boosterPreset}`)
+      ),
+      h('td', {}, l.projectName),
+      h(
+        'td',
+        { className: 'mono', style: { fontSize: '12px' } },
+        h('span', { className: 'provider-dot', style: { background: provColor, marginRight: '5px' } }),
+        l.model
+      ),
+      h(
+        'td',
+        { className: 'num-metric', style: { fontSize: '12px' } },
+        `${fmtNum(l.rawInputTokens)} -> `,
+        h('strong', {}, fmtNum(l.boostedInputTokens)),
+        h('span', { style: { color: 'var(--text-muted)' } }, ` +${fmtNum(l.outputTokens)} out`)
+      ),
+      h(
+        'td',
+        { className: 'num-metric', style: { color: 'var(--emerald)', fontWeight: '700' } },
+        `-${fmtNum(l.savedTokens)} (${pctSaved}%)`
+      ),
+      h('td', { className: 'num-metric', style: { fontSize: '12px' } }, fmtUsd(l.costUsd)),
+      h('td', {}, h('span', { className: 'badge badge-emerald' }, l.status))
+    );
+  });
+  replaceContent($('usageTableBody'), rows);
 }
 
 function renderProjectSelectors() {
   const prevF = $('filterProject').value;
-  $('filterProject').innerHTML = ['<option value="all">All Projects</option>']
-    .concat(state.projects.map((p) => `<option value="${escapeHtml(p.slug)}">${escapeHtml(p.name)}</option>`))
-    .join('');
-  if ([...$('filterProject').options].some((o) => o.value === prevF)) $('filterProject').value = prevF;
+  const filterOpts = [
+    h('option', { value: 'all' }, 'All Projects'),
+    ...state.projects.map((p) => h('option', { value: p.slug }, p.name)),
+  ];
+  replaceContent($('filterProject'), filterOpts);
+  if ([...$('filterProject').options].some((o) => o.value === prevF)) {
+    $('filterProject').value = prevF;
+  }
 
-  const opts = state.projects.map((p) => `<option value="${escapeHtml(p.slug)}">${escapeHtml(p.name)} (${fmtCompact(p.usedTokens)} / ${fmtCompact(p.tokenBudget)})</option>`).join('');
-  $('simProjectSelect').innerHTML = opts;
-  $('gwProject').innerHTML = opts;
+  const makeProjOpts = () =>
+    state.projects.map((p) =>
+      h('option', { value: p.slug }, `${p.name} (${fmtCompact(p.usedTokens)} / ${fmtCompact(p.tokenBudget)})`)
+    );
+  replaceContent($('simProjectSelect'), makeProjOpts());
+  replaceContent($('gwProject'), makeProjOpts());
 }
 
 function renderBudgetManager() {
-  $('budgetProjectsManager').innerHTML = state.projects
-    .map(
-      (p) => `
-      <div class="project-item">
-        <div class="project-item-top">
-          <div><div class="project-name">${escapeHtml(p.name)} <span class="mono" style="font-size:11.5px;color:var(--text-muted);">(${escapeHtml(p.slug)})</span></div></div>
-          <div style="display:flex;gap:8px;">
-            <button class="btn btn-secondary btn-sm" data-edit-slug="${escapeHtml(p.slug)}">Edit</button>
-            ${p.slug !== 'default-workspace' ? `<button class="btn btn-danger btn-sm" data-del-slug="${escapeHtml(p.slug)}">Delete</button>` : ''}
-          </div>
-        </div>
-        <div class="project-meta-row num-metric" style="margin-top:8px;">
-          <span>Cap: <strong>${fmtNum(p.tokenBudget)}</strong> | Cmd: <strong>${fmtNum(p.commandLimit)}</strong> | Warn: <strong>${p.warnThresholdPct}%</strong></span>
-          <span>Mode: <strong>${escapeHtml(p.enforcementMode)}</strong></span>
-        </div>
-      </div>
-    `
-    )
-    .join('');
+  const nodes = state.projects.map((p) => {
+    const editBtn = h('button', {
+      className: 'btn btn-secondary btn-sm',
+      onClick: () => {
+        $('projName').value = p.name;
+        $('projSlug').value = p.slug;
+        $('projBudget').value = p.tokenBudget;
+        $('projCmdLimit').value = p.commandLimit;
+        $('projWarnPct').value = p.warnThresholdPct;
+        $('projEnforcement').value = p.enforcementMode;
+        $('projBooster').value = p.boosterPreset;
+        $('projProvider').value = p.defaultProvider;
+        populateModelSelect('projProvider', 'projModel', p.defaultModel);
+        $('projDesc').value = p.description || '';
+      },
+    }, 'Edit');
 
-  $('budgetProjectsManager').querySelectorAll('[data-edit-slug]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const p = state.projects.find((x) => x.slug === btn.dataset.editSlug);
-      if (!p) return;
-      $('projName').value = p.name;
-      $('projSlug').value = p.slug;
-      $('projBudget').value = p.tokenBudget;
-      $('projCmdLimit').value = p.commandLimit;
-      $('projWarnPct').value = p.warnThresholdPct;
-      $('projEnforcement').value = p.enforcementMode;
-      $('projBooster').value = p.boosterPreset;
-      $('projProvider').value = p.defaultProvider;
-      populateModelSelect('projProvider', 'projModel', p.defaultModel);
-      $('projDesc').value = p.description || '';
-    });
-  });
+    const delBtn =
+      p.slug !== 'default-workspace'
+        ? h('button', {
+            className: 'btn btn-danger btn-sm',
+            onClick: async () => {
+              await fetch(`/api/local/projects/${encodeURIComponent(p.slug)}`, { method: 'DELETE' });
+              showToast('Project deleted');
+              refreshLocalState();
+            },
+          }, 'Delete')
+        : null;
 
-  $('budgetProjectsManager').querySelectorAll('[data-del-slug]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      await fetch(`/api/local/projects/${encodeURIComponent(btn.dataset.delSlug)}`, { method: 'DELETE' });
-      showToast('Project deleted');
-      refreshLocalState();
-    });
+    return h(
+      'div',
+      { className: 'project-item' },
+      h(
+        'div',
+        { className: 'project-item-top' },
+        h(
+          'div',
+          { className: 'project-name' },
+          p.name,
+          ' ',
+          h('span', { className: 'mono', style: { fontSize: '11.5px', color: 'var(--text-muted)' } }, `(${p.slug})`)
+        ),
+        h('div', { style: { display: 'flex', gap: '8px' } }, editBtn, delBtn)
+      ),
+      h(
+        'div',
+        { className: 'project-meta-row num-metric', style: { marginTop: '8px' } },
+        h('span', {}, `Cap: ${fmtNum(p.tokenBudget)} | Cmd: ${fmtNum(p.commandLimit)} | Warn: ${p.warnThresholdPct}%`),
+        h('span', {}, `Mode: ${p.enforcementMode}`)
+      )
+    );
   });
+  replaceContent($('budgetProjectsManager'), nodes);
 }
 
 function renderSavedBoosterRuns() {
-  $('savedBoosterRunsList').innerHTML = state.boosterRuns.length
-    ? state.boosterRuns
-        .slice(0, 12)
-        .map(
-          (r) => `
-        <div class="project-item">
-          <div class="project-item-top">
-            <div class="project-name">${escapeHtml(r.title)} <span class="badge badge-cyan">${escapeHtml(r.contentType)}</span> <span class="badge badge-indigo">${escapeHtml(r.preset)}</span></div>
-            <span class="num-metric" style="color:var(--emerald);font-weight:700;">-${r.compressionPct}% (${fmtNum(r.originalTokens)} → ${fmtNum(r.compressedTokens)} tk)</span>
-          </div>
-        </div>
-      `
+  if (!state.boosterRuns.length) {
+    replaceContent(
+      $('savedBoosterRunsList'),
+      h('div', { style: { color: 'var(--text-secondary)', fontSize: '13px' } }, 'No saved local benchmarks yet.')
+    );
+    return;
+  }
+
+  const nodes = state.boosterRuns.slice(0, 12).map((r) =>
+    h(
+      'div',
+      { className: 'project-item' },
+      h(
+        'div',
+        { className: 'project-item-top' },
+        h(
+          'div',
+          { className: 'project-name' },
+          r.title,
+          h('span', { className: 'badge badge-cyan' }, r.contentType),
+          h('span', { className: 'badge badge-indigo' }, r.preset)
+        ),
+        h(
+          'span',
+          { className: 'num-metric', style: { color: 'var(--emerald)', fontWeight: '700' } },
+          `-${r.compressionPct}% (${fmtNum(r.originalTokens)} -> ${fmtNum(r.compressedTokens)} tk)`
         )
-        .join('')
-    : `<div style="color:var(--text-secondary);font-size:13px;">No saved local benchmarks yet.</div>`;
+      )
+    )
+  );
+  replaceContent($('savedBoosterRunsList'), nodes);
 }
 
 // ===== Workbench =====
@@ -470,35 +657,63 @@ async function runTextBoosterLab() {
   const resp = await fetch('/api/boost', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: $('boosterInput').value, preset: state.activeBoosterPreset, provider: $('boosterProvider').value }),
+    body: JSON.stringify({
+      text: $('boosterInput').value,
+      preset: state.activeBoosterPreset,
+      provider: $('boosterProvider').value,
+    }),
   });
   const data = await resp.json();
   state.lastBoostResult = data;
+
   $('boosterOutput').textContent = data.compressedText;
   $('boostStatSaved').textContent = `-${data.compressionPct}%`;
-  $('boostStatTokens').textContent = `${fmtNum(data.originalTokens)} → ${fmtNum(data.compressedTokens)} tk`;
+  $('boostStatTokens').textContent = `${fmtNum(data.originalTokens)} -> ${fmtNum(data.compressedTokens)} tk`;
   $('boostStatSpeed').textContent = `+${data.estimatedSpeedupPct}%`;
   $('boostStatCache').textContent = `${data.prefixCacheScore}/100`;
   $('boostStatRetention').textContent = `${data.semanticRetentionPct}%`;
-  $('boostStagesDetail').innerHTML = (data.stageBreakdown || []).map((s) => `<div>• <strong>${escapeHtml(s.stage)}</strong>: -${fmtNum(s.delta)} tk</div>`).join('');
-  $('boostCostMatrix').innerHTML = Object.entries(data.costComparison || {})
-    .map(([pid, c]) => `<div style="display:flex;justify-content:space-between;" class="num-metric"><span>${escapeHtml(c.modelName)}</span><span>${fmtUsd(c.beforeUsd)} → <strong style="color:var(--emerald);">${fmtUsd(c.afterUsd)}</strong> (-${c.savingsPct}%)</span></div>`)
-    .join('');
+
+  const stageNodes = (data.stageBreakdown || []).map((s) =>
+    h('div', {}, `• ${s.stage}: -${fmtNum(s.delta)} tk`)
+  );
+  replaceContent($('boostStagesDetail'), stageNodes);
+
+  const costNodes = Object.values(data.costComparison || {}).map((c) =>
+    h(
+      'div',
+      { className: 'num-metric', style: { display: 'flex', justifyContent: 'space-between', marginBottom: '4px' } },
+      h('span', {}, c.modelName),
+      h(
+        'span',
+        {},
+        `${fmtUsd(c.beforeUsd)} -> `,
+        h('strong', { style: { color: 'var(--emerald)' } }, fmtUsd(c.afterUsd)),
+        ` (-${c.savingsPct}%)`
+      )
+    )
+  );
+  replaceContent($('boostCostMatrix'), costNodes);
 }
 
 async function runAgentBoostLab() {
   const resp = await fetch('/api/agent-boost', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: state.activeAgentAction, source: $('agentCodeInput').value, level: 'aggressive' }),
+    body: JSON.stringify({
+      action: state.activeAgentAction,
+      source: $('agentCodeInput').value,
+      level: 'aggressive',
+    }),
   });
   const data = await resp.json();
   if (state.activeAgentAction === 'distill_code') {
     $('agentCodeOutput').textContent = data.distilledCode;
-    $('agentBoostSummary').innerHTML = `<strong>Code Distilled:</strong> ${fmtNum(data.originalTokens)} → <strong>${fmtNum(data.distilledTokens)} tk</strong> (-${data.reductionPct}%)`;
+    $('agentBoostSummary').textContent =
+      `Code Distilled: ${fmtNum(data.originalTokens)} -> ${fmtNum(data.distilledTokens)} tk (-${data.reductionPct}%)`;
   } else {
     $('agentCodeOutput').textContent = data.compactedTree;
-    $('agentBoostSummary').innerHTML = `<strong>Repo Tree Compacted:</strong> ${fmtNum(data.originalTokens)} → <strong>${fmtNum(data.compactTokens)} tk</strong> (-${data.reductionPct}%)`;
+    $('agentBoostSummary').textContent =
+      `Repo Tree Compacted: ${fmtNum(data.originalTokens)} -> ${fmtNum(data.compactTokens)} tk (-${data.reductionPct}%)`;
   }
 }
 
@@ -506,10 +721,22 @@ async function runMediaBoostLab() {
   const resp = await fetch('/api/media-boost', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt: $('mediaPromptInput').value, mediaType: $('mediaTypeSelect').value, resolution: $('mediaResSelect').value, durationSec: 8 }),
+    body: JSON.stringify({
+      prompt: $('mediaPromptInput').value,
+      mediaType: $('mediaTypeSelect').value,
+      resolution: $('mediaResSelect').value,
+      durationSec: 8,
+    }),
   });
   const res = await resp.json();
-  $('mediaBoostOutput').textContent = `${res.compiledPrompt}\n\n# Pre-Process:\n${res.ffmpegCommand}\n\nSaved: -${res.reductionPct}% (${fmtNum(res.totalBeforeTokens)} -> ${fmtNum(res.totalAfterTokens)} tk)`;
+  $('mediaBoostOutput').textContent = [
+    res.compiledPrompt,
+    '',
+    '# Pre-Process:',
+    res.ffmpegCommand,
+    '',
+    `Estimated Savings: -${res.reductionPct}% (${fmtNum(res.totalBeforeTokens)} -> ${fmtNum(res.totalAfterTokens)} tk)`,
+  ].join('\n');
 }
 
 function downloadSavingsCardPng() {
@@ -528,16 +755,16 @@ function downloadSavingsCardPng() {
   ctx.strokeRect(20, 20, 920, 500);
   ctx.fillStyle = '#f1f5f9';
   ctx.font = '800 32px Inter, system-ui, sans-serif';
-  ctx.fillText('Token Manager (Open-Source)', 56, 86);
+  ctx.fillText('Token Manager (MIT Open-Source)', 56, 86);
   ctx.fillStyle = '#10b981';
   ctx.font = '700 20px Inter, system-ui, sans-serif';
-  ctx.fillText('LOCAL-FIRST · ZERO TELEMETRY · >10K CIRCUIT BREAKER', 56, 124);
+  ctx.fillText('LOCAL-FIRST · NO MIDDLEWARE · >10K CIRCUIT BREAKER', 56, 124);
   ctx.fillStyle = '#10b981';
   ctx.font = '800 112px Inter, system-ui, sans-serif';
   ctx.fillText(`-${stats.avgSavedPct}%`, 52, 316);
   ctx.fillStyle = '#f1f5f9';
   ctx.font = '700 26px Inter, system-ui, sans-serif';
-  ctx.fillText(`${fmtNum(stats.totalSaved)} tokens (${fmtUsd(stats.totalSavedCost)} saved)`, 56, 382);
+  ctx.fillText(`${fmtNum(stats.totalSaved)} tokens (${fmtUsd(stats.totalSavedCost)} est. saved)`, 56, 382);
   ctx.fillStyle = '#94a3b8';
   ctx.font = '500 20px Inter, system-ui, sans-serif';
   ctx.fillText('github.com/WarrenTachan/token-manager-plugin', 56, 466);
@@ -556,14 +783,22 @@ async function loadPluginBundle() {
 }
 
 function renderPluginTabs() {
-  $('pluginFileTabs').innerHTML = state.pluginFiles
-    .map((f) => `<button class="pill-btn mono ${f.key === state.activePluginFileKey ? 'active' : ''}" data-file-key="${escapeHtml(f.key)}">${escapeHtml(f.key)}</button>`)
-    .join('');
+  const btns = state.pluginFiles.map((f) =>
+    h(
+      'button',
+      {
+        className: f.key === state.activePluginFileKey ? 'pill-btn mono active' : 'pill-btn mono',
+        onClick: () => {
+          state.activePluginFileKey = f.key;
+          renderPluginTabs();
+        },
+      },
+      f.key
+    )
+  );
+  replaceContent($('pluginFileTabs'), btns);
   const current = state.pluginFiles.find((f) => f.key === state.activePluginFileKey) || state.pluginFiles[0];
   $('pluginFileViewer').textContent = current ? current.content : '';
-  $('pluginFileTabs').querySelectorAll('[data-file-key]').forEach((btn) => {
-    btn.addEventListener('click', () => { state.activePluginFileKey = btn.dataset.fileKey; renderPluginTabs(); });
-  });
 }
 
 async function bootstrap() {
@@ -582,12 +817,19 @@ async function bootstrap() {
   });
   $('consoleOpenDashBtn').addEventListener('click', () => $('viewModeToggleBtn').click());
   $('backToConsoleBtn').addEventListener('click', () => $('viewModeToggleBtn').click());
+
   $('ghostHudToggleBtn').addEventListener('click', () => {
     state.ghostVisible = !state.ghostVisible;
     $('ghostHudDock').classList.toggle('hidden', !state.ghostVisible);
   });
-  $('consoleGhostBtn').addEventListener('click', () => { state.ghostVisible = true; $('ghostHudDock').classList.remove('hidden'); });
-  $('ghostCloseBtn').addEventListener('click', () => { state.ghostVisible = false; $('ghostHudDock').classList.add('hidden'); });
+  $('consoleGhostBtn').addEventListener('click', () => {
+    state.ghostVisible = true;
+    $('ghostHudDock').classList.remove('hidden');
+  });
+  $('ghostCloseBtn').addEventListener('click', () => {
+    state.ghostVisible = false;
+    $('ghostHudDock').classList.add('hidden');
+  });
 
   $('btnTextBoost').addEventListener('click', () => triggerConsoleMode('text'));
   $('btnMediaBoost').addEventListener('click', () => triggerConsoleMode('media'));
@@ -631,12 +873,16 @@ async function bootstrap() {
   $('runBoostBtn').addEventListener('click', runTextBoosterLab);
   $('runAgentBoostLabBtn').addEventListener('click', runAgentBoostLab);
   $('runMediaBoostLabBtn').addEventListener('click', runMediaBoostLab);
+
   $('saveBoostRunBtn').addEventListener('click', async () => {
     if (!state.lastBoostResult) return;
     await fetch('/api/local/runs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...state.lastBoostResult, title: $('boosterInput').value.split('\n')[0].slice(0, 72) }),
+      body: JSON.stringify({
+        ...state.lastBoostResult,
+        title: $('boosterInput').value.split('\n')[0].slice(0, 72),
+      }),
     });
     showToast('Saved benchmark locally');
     refreshLocalState();
@@ -646,7 +892,8 @@ async function bootstrap() {
   $('closeShareModalBtn').addEventListener('click', () => $('shareModal').classList.add('hidden'));
   $('copyShareTextBtn').addEventListener('click', async () => {
     const s = getAggregateStats();
-    await navigator.clipboard.writeText(`Token Manager trimmed -${s.avgSavedPct}% input tokens (${fmtNum(s.totalSaved)} tk) locally · MIT Open-Source: https://github.com/WarrenTachan/token-manager-plugin`);
+    const shareMsg = `Token Manager trimmed -${s.avgSavedPct}% input tokens (${fmtNum(s.totalSaved)} tk) locally · MIT Open-Source: https://github.com/WarrenTachan/token-manager-plugin`;
+    await navigator.clipboard.writeText(shareMsg);
     showToast('Copied post text');
   });
   $('downloadSharePngBtn').addEventListener('click', downloadSavingsCardPng);
@@ -693,7 +940,12 @@ async function bootstrap() {
     const resp = await fetch('/api/agent-boost', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'telemetry', activeAgents: 4, liveTokens: 11850, recentToolFingerprints: ['view_file:a', 'view_file:a', 'view_file:a'] }),
+      body: JSON.stringify({
+        action: 'telemetry',
+        activeAgents: 4,
+        liveTokens: 11850,
+        recentToolFingerprints: ['view_file:a', 'view_file:a', 'view_file:a'],
+      }),
     });
     $('budgetSimOutput').textContent = JSON.stringify(await resp.json(), null, 2);
   });
@@ -704,6 +956,7 @@ async function bootstrap() {
     const headers = { 'Content-Type': 'application/json' };
     const key = $('gwApiKey').value.trim();
     if (key) headers['x-provider-api-key'] = key;
+
     const resp = await fetch('/api/gateway/chat', {
       method: 'POST',
       headers,
@@ -711,20 +964,28 @@ async function bootstrap() {
         projectSlug: p?.slug || 'default-workspace',
         provider: $('gwProvider').value,
         model: $('gwModel').value,
-        prompt: $('gwPrompt').value,
+        prompt: $('gwPrompt').value.trim().slice(0, 120_000),
         commandType: $('gwCommandType').value,
         boosterPreset: $('gwPreset').value,
         budget: p || null,
       }),
     });
     const res = await resp.json();
-    $('gwOutput').textContent = res.blocked ? `[BLOCKED] ${res.reason}` : `${res.reply}\n\nInput: ${res.rawInputTokens} -> ${res.boostedInputTokens} (-${res.savedTokens} tk)`;
+    if (!resp.ok) {
+      $('gwOutput').textContent = `[BLOCKED] ${res.error || res.reason || 'Request rejected'}`;
+      showToast(res.error || 'Request blocked', true);
+    } else {
+      $('gwOutput').textContent = `${res.reply}\n\nInput: ${res.rawInputTokens} -> ${res.boostedInputTokens} (-${res.savedTokens} tk)`;
+    }
     refreshLocalState();
   });
 
   $('copyPluginFileBtn').addEventListener('click', async () => {
     const cur = state.pluginFiles.find((f) => f.key === state.activePluginFileKey);
-    if (cur) { await navigator.clipboard.writeText(cur.content); showToast(`Copied ${cur.key}`); }
+    if (cur) {
+      await navigator.clipboard.writeText(cur.content);
+      showToast(`Copied ${cur.key}`);
+    }
   });
 
   $('boosterInput').value = DEMO_WORKBENCH_TEXT;

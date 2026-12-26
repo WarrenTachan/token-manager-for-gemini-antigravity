@@ -20,7 +20,11 @@ import {
   RED_ALERT_TOKEN_THRESHOLD,
 } from './src/core/agent-booster.mjs';
 import { runMediaBooster } from './src/core/media-booster.mjs';
-import { evaluateBudget, executeGatewayCall } from './src/core/providers.mjs';
+import {
+  evaluateBudget,
+  executeGatewayCall,
+  sanitizePromptBoundary,
+} from './src/core/providers.mjs';
 import {
   loadLocalState,
   updateLocalState,
@@ -261,23 +265,35 @@ app.post('/api/gateway/chat', async (req, res) => {
     const projectSlug = slugifyProject(body.projectSlug || 'default-workspace');
     const provider = ALLOWED_PROVIDERS.has(body.provider) ? body.provider : 'gemini';
     const model = body.model ? String(body.model).slice(0, 80) : null;
-    const userInput = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 120_000) : '';
-    const systemInstruction = typeof body.systemPrompt === 'string' ? body.systemPrompt.trim().slice(0, 32_000) : '';
+    const rawUserInput = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 120_000) : '';
+    const rawSystemText = typeof body.systemPrompt === 'string' ? body.systemPrompt.trim().slice(0, 32_000) : '';
     const boosterPreset = ALLOWED_PRESETS.has(body.boosterPreset) ? body.boosterPreset : 'turbo';
     const contentType = typeof body.contentType === 'string' ? body.contentType : 'auto';
     const commandType = typeof body.commandType === 'string' ? body.commandType : 'chat';
     const budget = body.budget && typeof body.budget === 'object' ? body.budget : null;
 
-    if (!userInput) {
+    if (!rawUserInput) {
       return res.status(400).json({ error: 'Prompt is required.' });
+    }
+
+    // OWASP-LLM01 guard: reject indirect prompt-injection override attempts before dispatch
+    const boundary = sanitizePromptBoundary({
+      prompt: rawUserInput,
+      systemPrompt: rawSystemText,
+    });
+    if (boundary.securityFlags.length > 0) {
+      return res.status(400).json({
+        error: 'Blocked by OWASP-LLM01 prompt boundary policy.',
+        securityFlags: boundary.securityFlags,
+      });
     }
 
     const apiKey = String(req.headers['x-provider-api-key'] || '').trim();
     const result = await executeGatewayCall({
       provider,
       model,
-      prompt: userInput,
-      systemPrompt: systemInstruction,
+      prompt: boundary.safeUser,
+      systemPrompt: rawSystemText,
       apiKey,
       boosterPreset,
       contentType,
@@ -291,7 +307,7 @@ app.post('/api/gateway/chat', async (req, res) => {
 
     appendLocalUsage({
       projectSlug,
-      commandTitle: userInput.replace(/\s+/g, ' ').slice(0, 110),
+      commandTitle: boundary.safeUser.replace(/\s+/g, ' ').slice(0, 110),
       commandType,
       provider: result.provider,
       model: result.model,
@@ -333,14 +349,27 @@ app.post('/v1/chat/completions', async (req, res) => {
       provider = 'deepseek';
     }
 
-    const systemPrompt = messages
+    const rawSystemText = messages
       .filter((m) => m.role === 'system')
       .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)))
       .join('\n');
-    const userPrompt = messages
+    const rawUserText = messages
       .filter((m) => m.role !== 'system')
       .map((m) => `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}`)
       .join('\n\n');
+
+    const boundary = sanitizePromptBoundary({
+      prompt: rawUserText,
+      systemPrompt: rawSystemText,
+    });
+    if (boundary.securityFlags.length > 0) {
+      return res.status(400).json({
+        error: {
+          message: 'Blocked by OWASP-LLM01 prompt boundary policy.',
+          type: 'prompt_injection_blocked',
+        },
+      });
+    }
 
     const authHeader = String(req.headers.authorization || '');
     const apiKey =
@@ -351,8 +380,8 @@ app.post('/v1/chat/completions', async (req, res) => {
     const result = await executeGatewayCall({
       provider,
       model,
-      prompt: userPrompt,
-      systemPrompt,
+      prompt: boundary.safeUser,
+      systemPrompt: rawSystemText,
       apiKey: apiKey === 'demo' ? '' : apiKey,
       boosterPreset,
       simulateIfNoKey: true,
@@ -389,24 +418,34 @@ app.post('/v1/chat/completions', async (req, res) => {
   }
 });
 
+// Pre-resolved read-only static plugin bundle manifest (strict CWE-22 containment)
+const PLUGIN_ROOT_DIR = path.resolve(__dirname, '.agents', 'plugins', 'token-manager');
+const PLUGIN_BUNDLE_SPECS = Object.freeze([
+  { key: 'plugin.json', filePath: path.resolve(PLUGIN_ROOT_DIR, 'plugin.json'), label: 'Manifest (plugin.json)' },
+  { key: 'hooks.json', filePath: path.resolve(PLUGIN_ROOT_DIR, 'hooks.json'), label: 'Lifecycle Hooks (hooks.json)' },
+  { key: 'mcp_config.json', filePath: path.resolve(PLUGIN_ROOT_DIR, 'mcp_config.json'), label: 'MCP Server (mcp_config.json)' },
+  { key: 'rules/AGENTS.md', filePath: path.resolve(PLUGIN_ROOT_DIR, 'rules', 'AGENTS.md'), label: 'Agent Booster Rules (AGENTS.md)' },
+  { key: 'skills/token-boost/SKILL.md', filePath: path.resolve(PLUGIN_ROOT_DIR, 'skills', 'token-boost', 'SKILL.md'), label: 'Skill (SKILL.md)' },
+]);
+
+function readStaticPluginFile(absFilePath) {
+  const normalized = path.resolve(absFilePath);
+  if (!normalized.startsWith(`${PLUGIN_ROOT_DIR}${path.sep}`)) {
+    return '// Access denied';
+  }
+  try {
+    return fs.readFileSync(normalized, 'utf8');
+  } catch {
+    return '// File unavailable';
+  }
+}
+
 app.get('/api/plugin/bundle', (_req, res) => {
-  const pluginRoot = path.join(__dirname, '.agents', 'plugins', 'token-manager');
-  const fileMap = [
-    { key: 'plugin.json', rel: 'plugin.json', label: 'Manifest (plugin.json)' },
-    { key: 'hooks.json', rel: 'hooks.json', label: 'Lifecycle Hooks (hooks.json)' },
-    { key: 'mcp_config.json', rel: 'mcp_config.json', label: 'MCP Server (mcp_config.json)' },
-    { key: 'rules/AGENTS.md', rel: 'rules/AGENTS.md', label: 'Agent Booster Rules (AGENTS.md)' },
-    { key: 'skills/token-boost/SKILL.md', rel: 'skills/token-boost/SKILL.md', label: 'Skill (SKILL.md)' },
-  ];
-  const files = fileMap.map((item) => {
-    let content = '';
-    try {
-      content = fs.readFileSync(path.join(pluginRoot, item.rel), 'utf8');
-    } catch {
-      content = '// File unavailable';
-    }
-    return { ...item, content };
-  });
+  const files = PLUGIN_BUNDLE_SPECS.map((bundleSpec) => ({
+    key: bundleSpec.key,
+    label: bundleSpec.label,
+    content: readStaticPluginFile(bundleSpec.filePath),
+  }));
   res.json({ pluginPath: '.agents/plugins/token-manager/', files });
 });
 
