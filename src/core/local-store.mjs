@@ -49,7 +49,10 @@ function defaultState() {
     liveSession: {
       activeAgents: 1,
       liveTokens: 0,
+      textBoostEnabled: true,
+      mediaBoostEnabled: true,
       agentBoostEnabled: true,
+      activeModes: ['text', 'media', 'agent'],
       redAlertThreshold: 10000,
       recentToolFingerprints: [],
       codeTokensSaved: 0,

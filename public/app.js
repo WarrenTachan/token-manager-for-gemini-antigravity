@@ -646,7 +646,7 @@ async function bootstrap() {
   $('closeShareModalBtn').addEventListener('click', () => $('shareModal').classList.add('hidden'));
   $('copyShareTextBtn').addEventListener('click', async () => {
     const s = getAggregateStats();
-    await navigator.clipboard.writeText(`Token Manager saved me -${s.avgSavedPct}% tokens (${fmtNum(s.totalSaved)} tk) · 100% Local-First MIT Open-Source: https://github.com/WarrenTachan/token-manager-plugin`);
+    await navigator.clipboard.writeText(`Token Manager trimmed -${s.avgSavedPct}% input tokens (${fmtNum(s.totalSaved)} tk) locally · MIT Open-Source: https://github.com/WarrenTachan/token-manager-plugin`);
     showToast('Copied post text');
   });
   $('downloadSharePngBtn').addEventListener('click', downloadSavingsCardPng);

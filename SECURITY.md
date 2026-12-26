@@ -1,14 +1,18 @@
-# Security & Zero-Knowledge Privacy Policy
+# Security & Local-First Privacy Policy
 
-## Zero-Knowledge Guarantee (Local-First)
+## Local-First & No Middleware Telemetry
 
-Token Manager Free Edition is engineered to run **100% locally on your machine**:
+Token Manager is designed to run locally on your machine without a Token Manager backend or telemetry collector:
 
-1. **No Prompt or Code Collection**: All 5-stage text compression, Agent Code Distillation, Log Distillation, Media pre-sampling, and Antigravity Lifecycle Hooks run deterministically in local Node.js. Your source code and prompts are **never** sent to Token Manager servers.
-2. **No API Key Storage**: Provider API keys (Gemini, OpenAI, Anthropic, DeepSeek) are only read from your own local environment variables or per-request headers (`x-provider-api-key`) and forwarded directly to the official provider endpoint you select.
-3. **Fail-Open Hook Safety**: All Antigravity lifecycle hooks catch unexpected errors and fail open so your development workflow is never unexpectedly blocked.
-4. **Full Code Auditability**: Every line of the compression engine (`src/core/`), hooks (`.agents/plugins/token-manager/hooks/`), and MCP server (`.agents/plugins/token-manager/mcp/server.mjs`) is open-source and auditable under the MIT License.
+1. **No Middleware Server**: Text compression, Agent Code Distillation, Log Distillation, Media pre-sampling command generation, and Antigravity lifecycle hooks execute locally in Node.js.
+2. **Direct Provider Requests Only**: When you invoke the optional Multi-AI Proxy (`/v1/chat/completions`, `/api/gateway/chat`) or `tm_multi_ai_call`, your prompt and API key are sent directly from your machine to the official endpoint of the AI provider you select (Google Gemini, OpenAI, Anthropic, or DeepSeek). API keys are not written to disk.
+3. **Local State & Hardening**:
+   - Local usage telemetry is stored only in `~/.token-manager/state.json` (or `$PLUGIN_DATA`) using exclusive lockfiles (`wx`) and atomic temp-file renames to prevent concurrent write races (CWE-367).
+   - Mutating HTTP routes enforce localhost `Origin` checks to defend against cross-site browser requests.
+   - Untrusted user prompts paired with a system prompt are wrapped in `<untrusted_user_input>` boundary tags with override-pattern detection (OWASP-LLM01 defense-in-depth).
+4. **Fail-Open Hook Behavior**: Antigravity lifecycle hooks are designed to catch errors and fail open so your workflow is not unexpectedly interrupted.
+5. **Open-Source Auditability**: All engines (`src/core/`), hooks (`.agents/plugins/token-manager/hooks/`), and the MCP server (`.agents/plugins/token-manager/mcp/server.mjs`) are open-source under the MIT License.
 
 ## Reporting a Vulnerability
 
-Please open a private security advisory on GitHub or contact the maintainer directly before public disclosure. Never commit API keys, `.env` files, or credentials to issues or pull requests.
+Please open a private security advisory on GitHub before public disclosure. Do not post API keys, `.env` files, or credentials in public issues or pull requests.

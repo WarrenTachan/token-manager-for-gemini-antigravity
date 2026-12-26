@@ -1,8 +1,8 @@
 /**
- * Token Booster Engine — 5-Stage DeepSeek-Inspired Context Compression & Acceleration Pipeline
+ * Token Booster Engine — 5-Stage Context Compression & KV Prefix-Cache Alignment Pipeline
  *
- * Designed to cut token consumption by 30%–75% AND speed up AI prefill (TTFT)
- * while preserving technical identifiers, file paths, code contracts, and intent.
+ * Reduces redundant prompt, log, and conversation input tokens while locking
+ * code blocks, URLs, and file paths to help preserve technical identifiers.
  *
  * Stages:
  *  1. Protected Span Shielding (locks code/paths/URLs/JSON keys/numbers)
