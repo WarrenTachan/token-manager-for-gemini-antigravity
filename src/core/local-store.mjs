@@ -1,7 +1,7 @@
 /**
- * Local persistent JSON ledger for the Antigravity Plugin (Hooks & MCP Server).
- * Stored in $PLUGIN_DATA or ~/.token-manager/state.json so hooks and MCP tools
- * share real-time per-project budgets, usage logs, and booster stats across sessions.
+ * Local persistent JSON ledger for Token Manager (Hooks, MCP Server & Local Dashboard).
+ * Uses exclusive lockfile (`wx`) + atomic PID-scoped temp rename (`updateLocalState`)
+ * to prevent CWE-367 TOCTOU race conditions across concurrent HTTP & Hook writers.
  */
 
 import fs from 'node:fs';
@@ -9,8 +9,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 export function getStorePath() {
-  const baseDir = process.env.PLUGIN_DATA || process.env.TOKEN_MANAGER_DATA_DIR || path.join(os.homedir(), '.token-manager');
-  fs.mkdirSync(baseDir, { recursive: true });
+  const baseDir =
+    process.env.PLUGIN_DATA ||
+    process.env.TOKEN_MANAGER_DATA_DIR ||
+    path.join(os.homedir(), '.token-manager');
+  fs.mkdirSync(baseDir, { recursive: true, mode: 0o700 });
   return path.join(baseDir, 'state.json');
 }
 
@@ -41,6 +44,7 @@ function defaultState() {
       },
     },
     logs: [],
+    boosterRuns: [],
     debouncedAlerts: {},
     liveSession: {
       activeAgents: 1,
@@ -54,13 +58,10 @@ function defaultState() {
   };
 }
 
-export function loadLocalState() {
-  const filePath = getStorePath();
+function readStateUnlocked(filePath) {
   try {
     if (!fs.existsSync(filePath)) {
-      const init = defaultState();
-      fs.writeFileSync(filePath, JSON.stringify(init, null, 2));
-      return init;
+      return defaultState();
     }
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     return { ...defaultState(), ...parsed };
@@ -69,11 +70,81 @@ export function loadLocalState() {
   }
 }
 
+function writeStateAtomic(filePath, state) {
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), { mode: 0o600 });
+  fs.renameSync(tmpPath, filePath);
+}
+
+function acquireLock(lockPath, maxWaitMs = 1500) {
+  const start = Date.now();
+  while (true) {
+    try {
+      const fd = fs.openSync(lockPath, 'wx', 0o600);
+      fs.writeSync(fd, `${process.pid}\n`);
+      fs.closeSync(fd);
+      return true;
+    } catch (err) {
+      if (err?.code !== 'EEXIST') return false;
+      // Recover stale lock older than 5 seconds
+      try {
+        const stat = fs.statSync(lockPath);
+        if (Date.now() - stat.mtimeMs > 5000) {
+          fs.unlinkSync(lockPath);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() - start > maxWaitMs) return false;
+      // Short synchronous backoff using Atomics.wait on a local buffer
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
+    }
+  }
+}
+
+function releaseLock(lockPath) {
+  try {
+    fs.unlinkSync(lockPath);
+  } catch {
+    // Lock already released
+  }
+}
+
+export function loadLocalState() {
+  const filePath = getStorePath();
+  if (!fs.existsSync(filePath)) {
+    return updateLocalState((state) => state);
+  }
+  return readStateUnlocked(filePath);
+}
+
 export function saveLocalState(state) {
   const filePath = getStorePath();
-  const tmpPath = `${filePath}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2));
-  fs.renameSync(tmpPath, filePath);
+  const lockPath = `${filePath}.lock`;
+  const locked = acquireLock(lockPath);
+  try {
+    writeStateAtomic(filePath, state);
+  } finally {
+    if (locked) releaseLock(lockPath);
+  }
+}
+
+/**
+ * Atomic Read-Modify-Write transaction protected by exclusive lockfile (eliminates CWE-367 TOCTOU).
+ */
+export function updateLocalState(mutator) {
+  const filePath = getStorePath();
+  const lockPath = `${filePath}.lock`;
+  const locked = acquireLock(lockPath);
+  try {
+    const state = readStateUnlocked(filePath);
+    const result = mutator(state);
+    writeStateAtomic(filePath, state);
+    return result !== undefined ? result : state;
+  } finally {
+    if (locked) releaseLock(lockPath);
+  }
 }
 
 export function slugifyProject(nameOrPath) {
@@ -115,42 +186,42 @@ export function ensureProject(state, slug, overrides = {}) {
 }
 
 export function appendLocalUsage(entry) {
-  const state = loadLocalState();
-  const slug = slugifyProject(entry.projectSlug || state.activeProjectSlug);
-  const project = ensureProject(state, slug, { name: entry.projectName || slug });
+  return updateLocalState((state) => {
+    const slug = slugifyProject(entry.projectSlug || state.activeProjectSlug);
+    const project = ensureProject(state, slug, { name: entry.projectName || slug });
 
-  const totalNet = (entry.boostedInputTokens || 0) + (entry.outputTokens || 0);
-  project.usedTokens += totalNet;
-  project.savedTokens += entry.savedTokens || 0;
-  project.cacheHitTokens += entry.cacheHitTokens || 0;
-  project.estimatedCostUsd = Number((project.estimatedCostUsd + (entry.costUsd || 0)).toFixed(6));
-  project.savedCostUsd = Number((project.savedCostUsd + (entry.savedCostUsd || 0)).toFixed(6));
-  project.commandCount += 1;
-  project.updatedAt = new Date().toISOString();
+    const totalNet = (entry.boostedInputTokens || 0) + (entry.outputTokens || 0);
+    project.usedTokens += totalNet;
+    project.savedTokens += entry.savedTokens || 0;
+    project.cacheHitTokens += entry.cacheHitTokens || 0;
+    project.estimatedCostUsd = Number((project.estimatedCostUsd + (entry.costUsd || 0)).toFixed(6));
+    project.savedCostUsd = Number((project.savedCostUsd + (entry.savedCostUsd || 0)).toFixed(6));
+    project.commandCount += 1;
+    project.updatedAt = new Date().toISOString();
 
-  const logRecord = {
-    id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    projectSlug: slug,
-    projectName: project.name,
-    commandTitle: String(entry.commandTitle || 'Agent command').slice(0, 160),
-    commandType: entry.commandType || 'chat',
-    provider: entry.provider || project.defaultProvider,
-    model: entry.model || project.defaultModel,
-    rawInputTokens: entry.rawInputTokens || totalNet,
-    boostedInputTokens: entry.boostedInputTokens || totalNet,
-    outputTokens: entry.outputTokens || 0,
-    savedTokens: entry.savedTokens || 0,
-    cacheHitTokens: entry.cacheHitTokens || 0,
-    boosterPreset: entry.boosterPreset || project.boosterPreset,
-    costUsd: entry.costUsd || 0,
-    savedCostUsd: entry.savedCostUsd || 0,
-    status: entry.status || 'completed',
-    createdAt: new Date().toISOString(),
-  };
+    const logRecord = {
+      id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      projectSlug: slug,
+      projectName: project.name,
+      commandTitle: String(entry.commandTitle || 'Agent command').slice(0, 160),
+      commandType: entry.commandType || 'chat',
+      provider: entry.provider || project.defaultProvider,
+      model: entry.model || project.defaultModel,
+      rawInputTokens: entry.rawInputTokens || totalNet,
+      boostedInputTokens: entry.boostedInputTokens || totalNet,
+      outputTokens: entry.outputTokens || 0,
+      savedTokens: entry.savedTokens || 0,
+      cacheHitTokens: entry.cacheHitTokens || 0,
+      boosterPreset: entry.boosterPreset || project.boosterPreset,
+      costUsd: entry.costUsd || 0,
+      savedCostUsd: entry.savedCostUsd || 0,
+      status: entry.status || 'completed',
+      createdAt: new Date().toISOString(),
+    };
 
-  state.logs.unshift(logRecord);
-  if (state.logs.length > 500) state.logs.length = 500;
+    state.logs.unshift(logRecord);
+    if (state.logs.length > 500) state.logs.length = 500;
 
-  saveLocalState(state);
-  return { project, log: logRecord };
+    return { project, log: logRecord };
+  });
 }

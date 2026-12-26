@@ -13,10 +13,11 @@ const PROVIDER_META = {
   deepseek: { name: 'DeepSeek', color: '#6366f1' },
 };
 
-const SAMPLE_TEXT_PROMPT = `Current time: 2026-12-26T14:20:00Z
-Hello! Could you please help me carefully analyze the file /src/api/checkout.ts as thoroughly as possible?
-It is important to note that we need to review token security in order to be able to prevent session replay attacks.
-Basically, please also check why our database queries are slow and provide step by step instructions on how to add caching and indexes. Thank you so much in advance!`;
+const DEMO_WORKBENCH_TEXT = [
+  'Hello! Could you please help review our checkout module performance as thoroughly as possible?',
+  'It is important to note that we need to verify session expiry handling in order to keep latency low.',
+  'Basically, please also suggest database index improvements and step by step caching tips. Thank you so much in advance!',
+].join('\n');
 
 const SAMPLE_AGENT_CODE = `/**
  * Multi-agent repository analyzer service
@@ -177,9 +178,12 @@ function syncCockpitUI() {
       ? `TOKENS SAVED · ${cfg.label.toUpperCase()}`
       : 'Live agent telemetry nominal';
 
-  $('consoleStatusLine').innerHTML = isRed
-    ? '<strong style="color:#f43f5e;">RED ALERT (&gt;10,000 tk):</strong> Tap <strong>Agent Boost</strong> to distill active code &amp; cut load.'
+  const statusEl = $('consoleStatusLine');
+  statusEl.textContent = isRed
+    ? 'RED ALERT (>10,000 tk): Tap Agent Boost to distill active code & cut load.'
     : cfg.desc;
+  statusEl.style.color = isRed ? '#f43f5e' : '';
+  statusEl.style.fontWeight = isRed ? '700' : '';
 
   ['btnTextBoost', 'btnMediaBoost', 'btnAgentBoost'].forEach((id) => {
     const b = $(id);
@@ -238,7 +242,7 @@ async function triggerConsoleMode(mode) {
       const resp = await fetch('/api/boost', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: SAMPLE_TEXT_PROMPT, preset: 'turbo', provider: 'deepseek' }),
+        body: JSON.stringify({ text: DEMO_WORKBENCH_TEXT, preset: 'turbo', provider: 'deepseek' }),
       });
       const res = await resp.json();
       const pct = Math.max(35, Math.round(res.compressionPct || 48));
@@ -723,7 +727,7 @@ async function bootstrap() {
     if (cur) { await navigator.clipboard.writeText(cur.content); showToast(`Copied ${cur.key}`); }
   });
 
-  $('boosterInput').value = SAMPLE_TEXT_PROMPT;
+  $('boosterInput').value = DEMO_WORKBENCH_TEXT;
   $('agentCodeInput').value = SAMPLE_AGENT_CODE;
   syncCockpitUI();
   runTextBoosterLab();

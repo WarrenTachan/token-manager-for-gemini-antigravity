@@ -23,7 +23,7 @@ import { runMediaBooster } from './src/core/media-booster.mjs';
 import { evaluateBudget, executeGatewayCall } from './src/core/providers.mjs';
 import {
   loadLocalState,
-  saveLocalState,
+  updateLocalState,
   ensureProject,
   appendLocalUsage,
   slugifyProject,
@@ -32,26 +32,56 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const ALLOWED_MODES = new Set(['warn', 'auto_boost', 'hard_stop']);
+const ALLOWED_PRESETS = new Set(['off', 'balanced', 'turbo', 'ultra_a2a']);
+const ALLOWED_PROVIDERS = new Set(['gemini', 'openai', 'claude', 'deepseek']);
+
+function clampInt(raw, min, max) {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return null;
+  const rounded = Math.round(num);
+  return Math.min(max, Math.max(min, rounded));
+}
+
+function isLocalOrigin(originHeader) {
+  if (!originHeader) return true;
+  try {
+    const parsed = new URL(originHeader);
+    return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
 const app = express();
 app.use(express.json({ limit: '2mb' }));
 
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+
+  // Guard mutating local endpoints against cross-site browser CSRF / DNS rebinding
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const origin = req.headers.origin;
+    if (origin && !isLocalOrigin(String(origin))) {
+      return res.status(403).json({ error: 'Cross-origin mutation blocked by Local-First policy.' });
+    }
+  }
   next();
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, edition: 'free-local-first', version: '1.0.0' });
+  res.json({ ok: true, edition: 'free-local-first', version: '1.0.1' });
 });
 
 app.get('/api/providers', (_req, res) => {
   res.json({ usdToThb: USD_TO_THB, providers: PROVIDER_CATALOG });
 });
 
-// ===== Local-First Persistent State Endpoints (Shared with Antigravity Hooks & MCP) =====
+// ===== Local-First Persistent State Endpoints (Atomic Lockfile Protected) =====
 
 app.get('/api/local/state', (_req, res) => {
   const state = loadLocalState();
@@ -65,53 +95,76 @@ app.get('/api/local/state', (_req, res) => {
 
 app.post('/api/local/projects', (req, res) => {
   const body = req.body || {};
-  const state = loadLocalState();
-  const slug = slugifyProject(body.slug || body.name || 'workspace');
-  const project = ensureProject(state, slug, { name: body.name || slug });
-  if (body.name) project.name = String(body.name).trim().slice(0, 80);
-  if (body.description !== undefined) project.description = String(body.description).trim().slice(0, 300);
-  if (Number.isFinite(Number(body.tokenBudget))) project.tokenBudget = Math.max(1000, Math.round(Number(body.tokenBudget)));
-  if (Number.isFinite(Number(body.commandLimit))) project.commandLimit = Math.max(100, Math.round(Number(body.commandLimit)));
-  if (Number.isFinite(Number(body.warnThresholdPct))) project.warnThresholdPct = Math.min(99, Math.max(10, Math.round(Number(body.warnThresholdPct))));
-  if (['warn', 'auto_boost', 'hard_stop'].includes(body.enforcementMode)) project.enforcementMode = body.enforcementMode;
-  if (['off', 'balanced', 'turbo', 'ultra_a2a'].includes(body.boosterPreset)) project.boosterPreset = body.boosterPreset;
-  if (['gemini', 'openai', 'claude', 'deepseek'].includes(body.defaultProvider)) project.defaultProvider = body.defaultProvider;
-  if (body.defaultModel) project.defaultModel = String(body.defaultModel).slice(0, 80);
-  project.updatedAt = new Date().toISOString();
-  state.activeProjectSlug = slug;
-  saveLocalState(state);
+  const project = updateLocalState((state) => {
+    const slug = slugifyProject(body.slug || body.name || 'workspace');
+    const item = ensureProject(state, slug, { name: body.name || slug });
+
+    if (body.name) {
+      item.name = String(body.name).trim().slice(0, 80);
+    }
+    if (body.description !== undefined) {
+      item.description = String(body.description).trim().slice(0, 300);
+    }
+
+    const budgetVal = clampInt(body.tokenBudget, 1000, 1_000_000_000);
+    if (budgetVal !== null) item.tokenBudget = budgetVal;
+
+    const cmdLimitVal = clampInt(body.commandLimit, 100, 10_000_000);
+    if (cmdLimitVal !== null) item.commandLimit = cmdLimitVal;
+
+    const warnPctVal = clampInt(body.warnThresholdPct, 10, 99);
+    if (warnPctVal !== null) item.warnThresholdPct = warnPctVal;
+
+    if (ALLOWED_MODES.has(body.enforcementMode)) {
+      item.enforcementMode = body.enforcementMode;
+    }
+    if (ALLOWED_PRESETS.has(body.boosterPreset)) {
+      item.boosterPreset = body.boosterPreset;
+    }
+    if (ALLOWED_PROVIDERS.has(body.defaultProvider)) {
+      item.defaultProvider = body.defaultProvider;
+    }
+    if (body.defaultModel) {
+      item.defaultModel = String(body.defaultModel).slice(0, 80);
+    }
+
+    item.updatedAt = new Date().toISOString();
+    state.activeProjectSlug = slug;
+    return item;
+  });
   res.json({ project });
 });
 
 app.delete('/api/local/projects/:slug', (req, res) => {
-  const state = loadLocalState();
   const slug = slugifyProject(req.params.slug);
-  delete state.projects[slug];
-  saveLocalState(state);
+  updateLocalState((state) => {
+    delete state.projects[slug];
+  });
   res.json({ deleted: slug });
 });
 
 app.post('/api/local/runs', (req, res) => {
   const body = req.body || {};
-  const state = loadLocalState();
-  state.boosterRuns = state.boosterRuns || [];
-  const run = {
-    id: `run_${Date.now()}`,
-    title: String(body.title || 'Booster Benchmark').slice(0, 120),
-    contentType: body.contentType || 'prompt',
-    preset: body.preset || 'turbo',
-    originalTokens: Number(body.originalTokens || 0),
-    compressedTokens: Number(body.compressedTokens || 0),
-    savedTokens: Number(body.savedTokens || 0),
-    compressionPct: Number(body.compressionPct || 0),
-    prefixCacheScore: Number(body.prefixCacheScore || 0),
-    estimatedSpeedupPct: Number(body.estimatedSpeedupPct || 0),
-    techniquesApplied: Array.isArray(body.techniquesApplied) ? body.techniquesApplied.slice(0, 10) : [],
-    createdAt: new Date().toISOString(),
-  };
-  state.boosterRuns.unshift(run);
-  if (state.boosterRuns.length > 100) state.boosterRuns.length = 100;
-  saveLocalState(state);
+  const run = updateLocalState((state) => {
+    state.boosterRuns = state.boosterRuns || [];
+    const entry = {
+      id: `run_${Date.now()}`,
+      title: String(body.title || 'Booster Benchmark').slice(0, 120),
+      contentType: body.contentType || 'prompt',
+      preset: body.preset || 'turbo',
+      originalTokens: Number(body.originalTokens || 0),
+      compressedTokens: Number(body.compressedTokens || 0),
+      savedTokens: Number(body.savedTokens || 0),
+      compressionPct: Number(body.compressionPct || 0),
+      prefixCacheScore: Number(body.prefixCacheScore || 0),
+      estimatedSpeedupPct: Number(body.estimatedSpeedupPct || 0),
+      techniquesApplied: Array.isArray(body.techniquesApplied) ? body.techniquesApplied.slice(0, 10) : [],
+      createdAt: new Date().toISOString(),
+    };
+    state.boosterRuns.unshift(entry);
+    if (state.boosterRuns.length > 100) state.boosterRuns.length = 100;
+    return entry;
+  });
   res.json({ run });
 });
 
@@ -204,19 +257,18 @@ app.post('/api/budget/evaluate', (req, res) => {
 
 app.post('/api/gateway/chat', async (req, res) => {
   try {
-    const {
-      projectSlug = 'default-workspace',
-      provider = 'gemini',
-      model = null,
-      prompt = '',
-      systemPrompt = '',
-      boosterPreset = 'turbo',
-      contentType = 'auto',
-      commandType = 'chat',
-      budget = null,
-    } = req.body || {};
+    const body = req.body || {};
+    const projectSlug = slugifyProject(body.projectSlug || 'default-workspace');
+    const provider = ALLOWED_PROVIDERS.has(body.provider) ? body.provider : 'gemini';
+    const model = body.model ? String(body.model).slice(0, 80) : null;
+    const userInput = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 120_000) : '';
+    const systemInstruction = typeof body.systemPrompt === 'string' ? body.systemPrompt.trim().slice(0, 32_000) : '';
+    const boosterPreset = ALLOWED_PRESETS.has(body.boosterPreset) ? body.boosterPreset : 'turbo';
+    const contentType = typeof body.contentType === 'string' ? body.contentType : 'auto';
+    const commandType = typeof body.commandType === 'string' ? body.commandType : 'chat';
+    const budget = body.budget && typeof body.budget === 'object' ? body.budget : null;
 
-    if (!prompt || typeof prompt !== 'string') {
+    if (!userInput) {
       return res.status(400).json({ error: 'Prompt is required.' });
     }
 
@@ -224,8 +276,8 @@ app.post('/api/gateway/chat', async (req, res) => {
     const result = await executeGatewayCall({
       provider,
       model,
-      prompt,
-      systemPrompt,
+      prompt: userInput,
+      systemPrompt: systemInstruction,
       apiKey,
       boosterPreset,
       contentType,
@@ -239,7 +291,7 @@ app.post('/api/gateway/chat', async (req, res) => {
 
     appendLocalUsage({
       projectSlug,
-      commandTitle: prompt.replace(/\s+/g, ' ').slice(0, 110),
+      commandTitle: userInput.replace(/\s+/g, ' ').slice(0, 110),
       commandType,
       provider: result.provider,
       model: result.model,
