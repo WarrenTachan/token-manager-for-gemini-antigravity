@@ -412,6 +412,9 @@ function syncCockpitUI() {
   animateGaugeTo(targetAngle);
 }
 
+let telemetryInitialized = false;
+const seenStackIds = new Set();
+
 function applyServerTelemetry(data) {
   if (!data || typeof data !== 'object') return;
   if (data.modes) {
@@ -434,7 +437,32 @@ function applyServerTelemetry(data) {
   if (typeof data.isConnected === 'boolean') state.isConnected = data.isConnected;
   state.hasActiveWorkload = Boolean(data.hasActiveWorkload);
   if (data.syncSource) state.syncSource = data.syncSource;
-  if (Array.isArray(data.requestStack)) state.serverStack = data.requestStack;
+
+  if (Array.isArray(data.requestStack)) {
+    state.serverStack = data.requestStack;
+    if (!telemetryInitialized) {
+      for (const item of data.requestStack) {
+        if (item?.id) seenStackIds.add(item.id);
+      }
+      telemetryInitialized = true;
+    } else {
+      const freshItems = [];
+      for (const item of data.requestStack) {
+        if (item?.id && !seenStackIds.has(item.id)) {
+          seenStackIds.add(item.id);
+          freshItems.push(item);
+        }
+      }
+      if (freshItems.length > 0) {
+        for (const entry of freshItems.reverse()) {
+          state.sessionSavedTokens += Number(entry.savedTokens || 0);
+          state.sessionSavedCostUsd += Number(entry.savedCostUsd || 0);
+          state.sessionStack.unshift(entry);
+        }
+        if (state.sessionStack.length > 80) state.sessionStack.length = 80;
+      }
+    }
+  }
   syncCockpitUI();
 }
 

@@ -262,6 +262,145 @@ export function buildLiveTelemetryPayload(state) {
   };
 }
 
+export function upsertAgentSession(state, {
+  agentId,
+  title = 'AI Agent Worker',
+  prompt = '',
+  mediaType = 'none',
+  codeSnippet = '',
+  status = 'running',
+  provider = null,
+  model = null,
+}) {
+  const live = state.liveSession;
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  live.agentSessions = live.agentSessions && typeof live.agentSessions === 'object' ? live.agentSessions : {};
+
+  // Prune agents older than 120 seconds
+  for (const [id, sess] of Object.entries(live.agentSessions)) {
+    if (!sess?.updatedAtMs || nowMs - sess.updatedAtMs > 120_000) {
+      delete live.agentSessions[id];
+    }
+  }
+
+  const cleanId = String(agentId || `agent_${nowMs}`).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 48);
+  const modes = {
+    text: Boolean(live.textBoostEnabled),
+    media: Boolean(live.mediaBoostEnabled),
+    agent: Boolean(live.agentBoostEnabled),
+  };
+
+  let evalRes = null;
+  let stackEntry = null;
+
+  if (status === 'completed' || status === 'stopped') {
+    delete live.agentSessions[cleanId];
+  } else {
+    evalRes = evaluateWorkloadWithModes({
+      prompt,
+      mediaType,
+      codeSnippet,
+      provider: provider || live.connectedProvider || 'gemini',
+      model: model || live.connectedModel || null,
+      modes,
+    });
+    live.agentSessions[cleanId] = {
+      agentId: cleanId,
+      title: String(title).slice(0, 72),
+      prompt,
+      mediaType,
+      codeSnippet,
+      rawTokens: evalRes.rawTokens,
+      boostedTokens: evalRes.boostedTokens,
+      savedTokens: evalRes.savedTokens,
+      savedCostUsd: evalRes.savedCostUsd,
+      latencyBeforeMs: evalRes.latencyBeforeMs,
+      latencyAfterMs: evalRes.latencyAfterMs,
+      provider: evalRes.provider,
+      model: evalRes.model,
+      updatedAtMs: nowMs,
+    };
+
+    stackEntry = {
+      id: `stk_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+      title: `[${cleanId}] ${String(title).slice(0, 56)}`,
+      provider: evalRes.provider,
+      model: evalRes.model,
+      activeModes: evalRes.activeModes,
+      rawTokens: evalRes.rawTokens,
+      boostedTokens: evalRes.boostedTokens,
+      savedTokens: evalRes.savedTokens,
+      reductionPct: evalRes.reductionPct,
+      savedCostUsd: evalRes.savedCostUsd,
+      latencyBeforeMs: evalRes.latencyBeforeMs,
+      latencyAfterMs: evalRes.latencyAfterMs,
+      latencyMode: 'estimated',
+      createdAt: nowIso,
+    };
+    live.requestStack = Array.isArray(live.requestStack) ? live.requestStack : [];
+    live.requestStack.unshift(stackEntry);
+    if (live.requestStack.length > 50) live.requestStack.length = 50;
+  }
+
+  return aggregateAgentSessions(state, evalRes, stackEntry, nowIso);
+}
+
+export function reevaluateActiveAgents(state, modes) {
+  const live = state.liveSession;
+  if (!live.agentSessions || typeof live.agentSessions !== 'object') return null;
+  const entries = Object.values(live.agentSessions);
+  if (!entries.length) return null;
+
+  const nowIso = new Date().toISOString();
+  for (const sess of entries) {
+    const evalRes = evaluateWorkloadWithModes({
+      prompt: sess.prompt || '',
+      mediaType: sess.mediaType || 'none',
+      codeSnippet: sess.codeSnippet || '',
+      provider: live.connectedProvider || sess.provider || 'gemini',
+      model: live.connectedModel || sess.model || null,
+      modes,
+    });
+    sess.rawTokens = evalRes.rawTokens;
+    sess.boostedTokens = evalRes.boostedTokens;
+    sess.savedTokens = evalRes.savedTokens;
+    sess.savedCostUsd = evalRes.savedCostUsd;
+    sess.latencyBeforeMs = evalRes.latencyBeforeMs;
+    sess.latencyAfterMs = evalRes.latencyAfterMs;
+  }
+  return aggregateAgentSessions(state, null, null, nowIso);
+}
+
+function aggregateAgentSessions(state, evalRes, stackEntry, nowIso) {
+  const live = state.liveSession;
+  const activeList = Object.values(live.agentSessions || {});
+  live.activeAgents = activeList.length;
+  if (activeList.length > 0) {
+    const sumRaw = activeList.reduce((s, a) => s + Number(a.rawTokens || 0), 0);
+    const sumBoosted = activeList.reduce((s, a) => s + Number(a.boostedTokens || 0), 0);
+    const avgLatBefore = Math.round(activeList.reduce((s, a) => s + Number(a.latencyBeforeMs || 0), 0) / activeList.length);
+    const avgLatAfter = Math.round(activeList.reduce((s, a) => s + Number(a.latencyAfterMs || 0), 0) / activeList.length);
+    live.rawRequestTokens = sumRaw;
+    live.boostedRequestTokens = sumBoosted;
+    live.liveTokens = sumBoosted;
+    live.lastReductionPct = sumRaw > 0 ? Number((((sumRaw - sumBoosted) / sumRaw) * 100).toFixed(1)) : 0;
+    live.latencyBeforeMs = avgLatBefore;
+    live.latencyAfterMs = avgLatAfter;
+    live.latencyMode = 'estimated';
+  } else {
+    live.rawRequestTokens = 0;
+    live.boostedRequestTokens = 0;
+    live.liveTokens = 0;
+    live.lastReductionPct = 0;
+    live.latencyBeforeMs = 0;
+    live.latencyAfterMs = 0;
+    live.latencyMode = 'idle';
+  }
+  live.updatedAt = nowIso;
+  return { telemetry: buildLiveTelemetryPayload(state), evaluation: evalRes, stackEntry };
+}
+
 export function formatWorkloadTitle(prompt, mediaType, hasCode) {
   const firstLine = String(prompt || '').replace(/\s+/g, ' ').trim().slice(0, 72);
   if (firstLine) return firstLine;

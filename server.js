@@ -40,6 +40,8 @@ import {
   evaluateWorkloadWithModes,
   formatWorkloadTitle,
   recordGatewayTelemetry,
+  reevaluateActiveAgents,
+  upsertAgentSession,
 } from './src/core/live-telemetry.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -87,7 +89,7 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, edition: 'free-local-first', version: '1.1.1' });
+  res.json({ ok: true, edition: 'free-local-first', version: '1.1.2' });
 });
 
 app.get('/api/providers', (_req, res) => {
@@ -256,7 +258,9 @@ app.post('/api/telemetry/modes', (req, res) => {
       live.updatedAt = new Date().toISOString();
 
       let latestEval = null;
-      if (live.activeWorkload) {
+      if (live.agentSessions && Object.keys(live.agentSessions).length > 0) {
+        reevaluateActiveAgents(state, modes);
+      } else if (live.activeWorkload) {
         const prevBoosted = Number(live.boostedRequestTokens || live.liveTokens || 0);
         latestEval = evaluateWorkloadWithModes({
           ...live.activeWorkload,
@@ -321,6 +325,55 @@ app.post('/api/telemetry/connect', (req, res) => {
       live.updatedAt = new Date().toISOString();
       return buildLiveTelemetryPayload(state);
     });
+    res.json(payload);
+  } catch (err) {
+    res.status(500).json({ error: String(err?.message || err) });
+  }
+});
+
+app.post('/api/telemetry/agents', (req, res) => {
+  try {
+    const body = req.body || {};
+    if (body.action === 'clear') {
+      const cleared = updateLocalState((state) => {
+        state.liveSession.agentSessions = {};
+        state.liveSession.activeAgents = 0;
+        state.liveSession.liveTokens = 0;
+        state.liveSession.rawRequestTokens = 0;
+        state.liveSession.boostedRequestTokens = 0;
+        state.liveSession.lastReductionPct = 0;
+        state.liveSession.latencyBeforeMs = 0;
+        state.liveSession.latencyAfterMs = 0;
+        state.liveSession.latencyMode = 'idle';
+        state.liveSession.updatedAt = new Date().toISOString();
+        return buildLiveTelemetryPayload(state);
+      });
+      return res.json({ telemetry: cleared });
+    }
+
+    const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 40_000) : '';
+    const boundary = sanitizePromptBoundary({ prompt });
+    if (boundary.securityFlags.length > 0) {
+      return res.status(400).json({ error: 'Blocked by OWASP-LLM01 prompt boundary policy.' });
+    }
+
+    const mediaType = ['none', 'image', 'video'].includes(body.mediaType) ? body.mediaType : 'none';
+    const codeSnippet = typeof body.codeSnippet === 'string' ? body.codeSnippet.slice(0, 40_000) : '';
+    const status = ['running', 'completed', 'stopped'].includes(body.status) ? body.status : 'running';
+
+    const payload = updateLocalState((state) =>
+      upsertAgentSession(state, {
+        agentId: body.agentId || `agent_${Date.now()}`,
+        title: body.title || 'AI Agent Worker',
+        prompt: boundary.safeUser,
+        mediaType,
+        codeSnippet,
+        status,
+        provider: ALLOWED_PROVIDERS.has(body.provider) ? body.provider : null,
+        model: typeof body.model === 'string' ? body.model.slice(0, 80) : null,
+      })
+    );
+
     res.json(payload);
   } catch (err) {
     res.status(500).json({ error: String(err?.message || err) });
