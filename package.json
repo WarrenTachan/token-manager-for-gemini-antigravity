@@ -1,0 +1,36 @@
+{
+  "name": "token-manager-plugin",
+  "version": "1.0.0",
+  "description": "1-Click Performance & Cost Cockpit for AI Agents — Antigravity Plugin, 8-Tool MCP Server, Ghost HUD, Text/Media/Agent Boost & >10K Red Alert. Local-First & Open-Source.",
+  "license": "MIT",
+  "type": "module",
+  "main": "server.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/WarrenTachan/token-manager-plugin.git"
+  },
+  "keywords": [
+    "antigravity",
+    "mcp",
+    "ai-agents",
+    "token-optimization",
+    "prompt-compression",
+    "deepseek",
+    "gemini",
+    "claude",
+    "openai",
+    "cost-control"
+  ],
+  "scripts": {
+    "start": "node server.js",
+    "mcp": "node .agents/plugins/token-manager/mcp/server.mjs",
+    "test": "node tests/engine.test.mjs",
+    "benchmark": "node tests/engine.test.mjs"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

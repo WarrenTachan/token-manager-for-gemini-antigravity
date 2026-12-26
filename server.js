@@ -1,0 +1,370 @@
+/**
+ * Token Manager (Free Local-First Edition)
+ * Local Mini Console, Ghost HUD, 4-Tab Dashboard & Unified Multi-AI Proxy.
+ * Zero external telemetry — all state stays strictly on your machine (~/.token-manager/state.json).
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+
+import { PROVIDER_CATALOG, USD_TO_THB, estimateTokens } from './src/core/tokenizer.mjs';
+import { runTokenBooster } from './src/core/booster.mjs';
+import {
+  distillAgentCode,
+  extractMinimalDiff,
+  compactFileTree,
+  encodeAgentHandoff,
+  evaluateAgentTelemetry,
+  RED_ALERT_TOKEN_THRESHOLD,
+} from './src/core/agent-booster.mjs';
+import { runMediaBooster } from './src/core/media-booster.mjs';
+import { evaluateBudget, executeGatewayCall } from './src/core/providers.mjs';
+import {
+  loadLocalState,
+  saveLocalState,
+  ensureProject,
+  appendLocalUsage,
+  slugifyProject,
+} from './src/core/local-store.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+app.use(express.json({ limit: '2mb' }));
+
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+app.use(express.static(path.join(__dirname, 'public')));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, edition: 'free-local-first', version: '1.0.0' });
+});
+
+app.get('/api/providers', (_req, res) => {
+  res.json({ usdToThb: USD_TO_THB, providers: PROVIDER_CATALOG });
+});
+
+// ===== Local-First Persistent State Endpoints (Shared with Antigravity Hooks & MCP) =====
+
+app.get('/api/local/state', (_req, res) => {
+  const state = loadLocalState();
+  res.json({
+    projects: Object.values(state.projects || {}),
+    logs: state.logs || [],
+    boosterRuns: state.boosterRuns || [],
+    liveSession: state.liveSession || { activeAgents: 1, liveTokens: 0 },
+  });
+});
+
+app.post('/api/local/projects', (req, res) => {
+  const body = req.body || {};
+  const state = loadLocalState();
+  const slug = slugifyProject(body.slug || body.name || 'workspace');
+  const project = ensureProject(state, slug, { name: body.name || slug });
+  if (body.name) project.name = String(body.name).trim().slice(0, 80);
+  if (body.description !== undefined) project.description = String(body.description).trim().slice(0, 300);
+  if (Number.isFinite(Number(body.tokenBudget))) project.tokenBudget = Math.max(1000, Math.round(Number(body.tokenBudget)));
+  if (Number.isFinite(Number(body.commandLimit))) project.commandLimit = Math.max(100, Math.round(Number(body.commandLimit)));
+  if (Number.isFinite(Number(body.warnThresholdPct))) project.warnThresholdPct = Math.min(99, Math.max(10, Math.round(Number(body.warnThresholdPct))));
+  if (['warn', 'auto_boost', 'hard_stop'].includes(body.enforcementMode)) project.enforcementMode = body.enforcementMode;
+  if (['off', 'balanced', 'turbo', 'ultra_a2a'].includes(body.boosterPreset)) project.boosterPreset = body.boosterPreset;
+  if (['gemini', 'openai', 'claude', 'deepseek'].includes(body.defaultProvider)) project.defaultProvider = body.defaultProvider;
+  if (body.defaultModel) project.defaultModel = String(body.defaultModel).slice(0, 80);
+  project.updatedAt = new Date().toISOString();
+  state.activeProjectSlug = slug;
+  saveLocalState(state);
+  res.json({ project });
+});
+
+app.delete('/api/local/projects/:slug', (req, res) => {
+  const state = loadLocalState();
+  const slug = slugifyProject(req.params.slug);
+  delete state.projects[slug];
+  saveLocalState(state);
+  res.json({ deleted: slug });
+});
+
+app.post('/api/local/runs', (req, res) => {
+  const body = req.body || {};
+  const state = loadLocalState();
+  state.boosterRuns = state.boosterRuns || [];
+  const run = {
+    id: `run_${Date.now()}`,
+    title: String(body.title || 'Booster Benchmark').slice(0, 120),
+    contentType: body.contentType || 'prompt',
+    preset: body.preset || 'turbo',
+    originalTokens: Number(body.originalTokens || 0),
+    compressedTokens: Number(body.compressedTokens || 0),
+    savedTokens: Number(body.savedTokens || 0),
+    compressionPct: Number(body.compressionPct || 0),
+    prefixCacheScore: Number(body.prefixCacheScore || 0),
+    estimatedSpeedupPct: Number(body.estimatedSpeedupPct || 0),
+    techniquesApplied: Array.isArray(body.techniquesApplied) ? body.techniquesApplied.slice(0, 10) : [],
+    createdAt: new Date().toISOString(),
+  };
+  state.boosterRuns.unshift(run);
+  if (state.boosterRuns.length > 100) state.boosterRuns.length = 100;
+  saveLocalState(state);
+  res.json({ run });
+});
+
+// ===== Booster & Telemetry Endpoints =====
+
+app.post('/api/boost', (req, res) => {
+  try {
+    const { text = '', preset = 'turbo', contentType = 'auto', provider = 'gemini', model = null, options = {} } = req.body || {};
+    if (typeof text !== 'string' || text.length > 200_000) {
+      return res.status(400).json({ error: 'Input text must be a string up to 200,000 characters.' });
+    }
+    res.json(runTokenBooster({ text, preset, contentType, provider, model, options }));
+  } catch (err) {
+    res.status(500).json({ error: String(err?.message || err) });
+  }
+});
+
+app.post('/api/agent-boost', (req, res) => {
+  try {
+    const body = req.body || {};
+    const action = body.action || 'distill_code';
+    if (action === 'distill_code') {
+      return res.json(distillAgentCode(body.source || '', { level: body.level || 'aggressive', provider: body.provider || 'gemini' }));
+    }
+    if (action === 'minimal_diff') {
+      return res.json(extractMinimalDiff(body.before || '', body.after || '', Number(body.contextLines ?? 2), body.provider || 'gemini'));
+    }
+    if (action === 'compact_tree') {
+      return res.json(compactFileTree(body.source || '', body.provider || 'gemini'));
+    }
+    if (action === 'encode_handoff') {
+      return res.json({ handoff: encodeAgentHandoff(body) });
+    }
+    if (action === 'telemetry') {
+      return res.json(evaluateAgentTelemetry(body));
+    }
+    return res.status(400).json({ error: `Unsupported action: ${action}` });
+  } catch (err) {
+    res.status(500).json({ error: String(err?.message || err) });
+  }
+});
+
+app.post('/api/media-boost', (req, res) => {
+  try {
+    res.json(runMediaBooster(req.body || {}));
+  } catch (err) {
+    res.status(500).json({ error: String(err?.message || err) });
+  }
+});
+
+app.get('/api/telemetry/live', (_req, res) => {
+  const state = loadLocalState();
+  const live = state.liveSession || { activeAgents: 1, liveTokens: 0, recentToolFingerprints: [] };
+  res.json({
+    ...evaluateAgentTelemetry({
+      activeAgents: live.activeAgents,
+      liveTokens: live.liveTokens,
+      recentToolFingerprints: live.recentToolFingerprints,
+      threshold: live.redAlertThreshold || RED_ALERT_TOKEN_THRESHOLD,
+    }),
+    codeTokensSaved: live.codeTokensSaved || 0,
+    agentBoostEnabled: live.agentBoostEnabled !== false,
+    updatedAt: live.updatedAt || new Date().toISOString(),
+  });
+});
+
+app.post('/api/budget/evaluate', (req, res) => {
+  try {
+    const body = req.body || {};
+    const incomingTokens =
+      Number.isFinite(body.incomingTokens) && body.incomingTokens >= 0
+        ? Math.round(body.incomingTokens)
+        : estimateTokens(String(body.prompt || ''), body.provider || 'gemini', body.model || null);
+    res.json({
+      incomingTokens,
+      ...evaluateBudget({
+        usedTokens: Number(body.usedTokens || 0),
+        tokenBudget: Number(body.tokenBudget || 500000),
+        commandLimit: Number(body.commandLimit || 25000),
+        warnThresholdPct: Number(body.warnThresholdPct || 80),
+        enforcementMode: body.enforcementMode || 'auto_boost',
+        incomingTokens,
+        requestedPreset: body.boosterPreset || 'balanced',
+      }),
+    });
+  } catch (err) {
+    res.status(500).json({ error: String(err?.message || err) });
+  }
+});
+
+app.post('/api/gateway/chat', async (req, res) => {
+  try {
+    const {
+      projectSlug = 'default-workspace',
+      provider = 'gemini',
+      model = null,
+      prompt = '',
+      systemPrompt = '',
+      boosterPreset = 'turbo',
+      contentType = 'auto',
+      commandType = 'chat',
+      budget = null,
+    } = req.body || {};
+
+    if (!prompt || typeof prompt !== 'string') {
+      return res.status(400).json({ error: 'Prompt is required.' });
+    }
+
+    const apiKey = String(req.headers['x-provider-api-key'] || '').trim();
+    const result = await executeGatewayCall({
+      provider,
+      model,
+      prompt,
+      systemPrompt,
+      apiKey,
+      boosterPreset,
+      contentType,
+      budget,
+      simulateIfNoKey: true,
+    });
+
+    if (result.blocked) {
+      return res.status(429).json(result);
+    }
+
+    appendLocalUsage({
+      projectSlug,
+      commandTitle: prompt.replace(/\s+/g, ' ').slice(0, 110),
+      commandType,
+      provider: result.provider,
+      model: result.model,
+      rawInputTokens: result.rawInputTokens,
+      boostedInputTokens: result.boostedInputTokens,
+      outputTokens: result.outputTokens,
+      savedTokens: result.savedTokens,
+      cacheHitTokens: result.cacheHitTokens,
+      boosterPreset: result.boosterPreset,
+      costUsd: result.costUsd,
+      savedCostUsd: result.savedCostUsd,
+      status: result.status,
+    });
+
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ error: String(err?.message || err) });
+  }
+});
+
+// OpenAI-Compatible Multi-AI Proxy
+app.post('/v1/chat/completions', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const messages = Array.isArray(body.messages) ? body.messages : [];
+    const rawModel = String(body.model || 'gemini/gemini-2.5-flash');
+
+    let provider = 'gemini';
+    let model = rawModel;
+    if (rawModel.includes('/')) {
+      const [p, ...rest] = rawModel.split('/');
+      provider = p.toLowerCase();
+      model = rest.join('/');
+    } else if (/^gpt-|^o[134]/i.test(rawModel)) {
+      provider = 'openai';
+    } else if (/^claude-/i.test(rawModel)) {
+      provider = 'claude';
+    } else if (/^deepseek-/i.test(rawModel)) {
+      provider = 'deepseek';
+    }
+
+    const systemPrompt = messages
+      .filter((m) => m.role === 'system')
+      .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)))
+      .join('\n');
+    const userPrompt = messages
+      .filter((m) => m.role !== 'system')
+      .map((m) => `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}`)
+      .join('\n\n');
+
+    const authHeader = String(req.headers.authorization || '');
+    const apiKey =
+      String(req.headers['x-provider-api-key'] || '').trim() ||
+      (authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '');
+    const boosterPreset = String(req.headers['x-tm-booster'] || 'turbo');
+
+    const result = await executeGatewayCall({
+      provider,
+      model,
+      prompt: userPrompt,
+      systemPrompt,
+      apiKey: apiKey === 'demo' ? '' : apiKey,
+      boosterPreset,
+      simulateIfNoKey: true,
+    });
+
+    if (result.blocked) {
+      return res.status(429).json({ error: { message: result.reason, type: 'token_budget_exceeded' } });
+    }
+
+    res.json({
+      id: `tm-${Date.now()}`,
+      object: 'chat.completion',
+      created: Math.floor(Date.now() / 1000),
+      model: `${result.provider}/${result.model}`,
+      choices: [{ index: 0, message: { role: 'assistant', content: result.reply }, finish_reason: 'stop' }],
+      usage: {
+        prompt_tokens: result.boostedInputTokens,
+        completion_tokens: result.outputTokens,
+        total_tokens: result.boostedInputTokens + result.outputTokens,
+        prompt_tokens_details: { cached_tokens: result.cacheHitTokens },
+      },
+      token_manager: {
+        simulated: result.simulated,
+        raw_input_tokens: result.rawInputTokens,
+        saved_tokens: result.savedTokens,
+        compression_pct: result.boostResult.compressionPct,
+        booster_preset: result.boosterPreset,
+        estimated_cost_usd: result.costUsd,
+        saved_cost_usd: result.savedCostUsd,
+      },
+    });
+  } catch (err) {
+    res.status(502).json({ error: { message: String(err?.message || err), type: 'gateway_error' } });
+  }
+});
+
+app.get('/api/plugin/bundle', (_req, res) => {
+  const pluginRoot = path.join(__dirname, '.agents', 'plugins', 'token-manager');
+  const fileMap = [
+    { key: 'plugin.json', rel: 'plugin.json', label: 'Manifest (plugin.json)' },
+    { key: 'hooks.json', rel: 'hooks.json', label: 'Lifecycle Hooks (hooks.json)' },
+    { key: 'mcp_config.json', rel: 'mcp_config.json', label: 'MCP Server (mcp_config.json)' },
+    { key: 'rules/AGENTS.md', rel: 'rules/AGENTS.md', label: 'Agent Booster Rules (AGENTS.md)' },
+    { key: 'skills/token-boost/SKILL.md', rel: 'skills/token-boost/SKILL.md', label: 'Skill (SKILL.md)' },
+  ];
+  const files = fileMap.map((item) => {
+    let content = '';
+    try {
+      content = fs.readFileSync(path.join(pluginRoot, item.rel), 'utf8');
+    } catch {
+      content = '// File unavailable';
+    }
+    return { ...item, content };
+  });
+  res.json({ pluginPath: '.agents/plugins/token-manager/', files });
+});
+
+app.get('/{*splat}', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+const port = Number(process.env.PORT || 8080);
+const host = '127.0.0.1';
+
+app.listen(port, host, () => {
+  console.log(`Token Manager (Local-First Free Edition) running at http://localhost:${port}`);
+});

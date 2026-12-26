@@ -1,0 +1,8 @@
+{
+  "name": "token-manager",
+  "version": "1.0.0",
+  "description": "Token Manager plugin for Antigravity: real-time token dashboard, per-project token budgets & hard-stop guardrails, 5-stage DeepSeek-inspired Token Booster compression, and Multi-AI Gateway (Gemini, ChatGPT, Claude, DeepSeek).",
+  "author": {
+    "name": "Token Manager Project"
+  }
+}

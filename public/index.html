@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Token Manager — 1-Click Local-First AI Cockpit</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div id="topLogoWrap" class="brand-logo">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="brandGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#10b981" />
+                <stop offset="100%" stop-color="#06b6d4" />
+              </linearGradient>
+            </defs>
+            <path d="M12 2L20.5 6.8V17.2L12 22L3.5 17.2V6.8L12 2Z" stroke="url(#brandGrad)" stroke-width="1.8" fill="url(#brandGrad)" fill-opacity="0.14"/>
+            <path d="M13.2 6.2L8.2 13H12L10.8 17.8L15.8 11H12L13.2 6.2Z" fill="url(#brandGrad)"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <h1>Token Manager</h1>
+            <span id="topStatusPill" class="status-pill">
+              <span id="topStatusLed" class="led"></span>
+              <span id="topStatusLabel">Standby</span>
+            </span>
+          </div>
+          <div class="brand-sub">Local-First Open-Core · Gemini · ChatGPT · Claude · DeepSeek</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span class="badge badge-emerald" style="padding:5px 10px;">100% Local · Zero Telemetry</span>
+        <button id="viewModeToggleBtn" class="btn btn-secondary btn-sm">Dashboard</button>
+        <button id="ghostHudToggleBtn" class="btn btn-secondary btn-sm">Ghost HUD</button>
+        <button id="openShareCardBtn" class="btn btn-primary btn-sm">Share Savings</button>
+      </div>
+    </header>
+
+    <!-- MODE A: CLEAN PHONE-CLEANER MINI CONSOLE -->
+    <main id="consoleStage" class="console-stage">
+      <div id="consoleCard" class="console-card">
+        <div id="liveBar" class="live-telemetry-bar">
+          <div class="live-metrics-group num-metric">
+            <span style="display:inline-flex;align-items:center;gap:6px;font-weight:700;">
+              <span id="agentDot" class="led led-pulse" style="background:#06b6d4;color:#06b6d4;"></span>
+              <span style="color:var(--text-secondary);font-weight:600;">Agents</span>
+              <strong id="liveAgentsVal">3</strong>
+            </span>
+            <span class="live-divider"></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;font-weight:700;">
+              <span style="color:var(--text-secondary);font-weight:600;">Live</span>
+              <strong id="liveTokensVal" style="color:var(--emerald);">8,920 tk</strong>
+            </span>
+          </div>
+
+          <button id="burstLoadBtn" type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px;font-size:11.5px;">
+            + Burst Load
+          </button>
+        </div>
+
+        <div class="gauge-wrap">
+          <svg width="280" height="152" viewBox="0 0 280 152" style="max-width:100%;overflow:visible;">
+            <defs>
+              <linearGradient id="arcGradText" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#10b981" />
+                <stop offset="100%" stop-color="#34d399" />
+              </linearGradient>
+              <linearGradient id="arcGradMedia" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#6366f1" />
+                <stop offset="100%" stop-color="#06b6d4" />
+              </linearGradient>
+              <linearGradient id="arcGradAgent" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#10b981" />
+                <stop offset="55%" stop-color="#06b6d4" />
+                <stop offset="100%" stop-color="#6366f1" />
+              </linearGradient>
+              <linearGradient id="arcGradRed" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#f97316" />
+                <stop offset="50%" stop-color="#f43f5e" />
+                <stop offset="100%" stop-color="#e11d48" />
+              </linearGradient>
+              <filter id="glowArc" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="4" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+
+            <path d="M 38 132 A 102 102 0 0 1 242 132" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="14" stroke-linecap="round" />
+
+            <g stroke="rgba(148,163,184,0.36)" stroke-width="1.5" stroke-linecap="round">
+              <line x1="25" y1="132" x2="31" y2="132" />
+              <line x1="40" y1="74" x2="46" y2="78" />
+              <line x1="83" y1="32" x2="86" y2="38" />
+              <line x1="140" y1="18" x2="140" y2="24" />
+              <line x1="197" y1="32" x2="194" y2="38" />
+              <line x1="240" y1="74" x2="234" y2="78" />
+              <line x1="255" y1="132" x2="249" y2="132" />
+            </g>
+
+            <text x="20" y="148" font-size="12" font-weight="500" fill="#64748b" text-anchor="middle" class="num-metric">0%</text>
+            <text x="140" y="12" font-size="12" font-weight="500" fill="#64748b" text-anchor="middle" class="num-metric">50%</text>
+            <text x="260" y="148" font-size="12" font-weight="500" fill="#64748b" text-anchor="middle" class="num-metric">100%</text>
+
+            <path id="gaugeArc" class="gauge-arc" d="M 38 132 A 102 102 0 0 1 242 132"
+              fill="none" stroke="url(#arcGradAgent)" stroke-width="14" stroke-linecap="round"
+              stroke-dasharray="320.44" stroke-dashoffset="320.44" filter="url(#glowArc)" />
+
+            <g id="gaugeNeedle" class="gauge-needle" style="transform: rotate(-90deg);">
+              <line x1="140" y1="132" x2="140" y2="50" stroke="rgba(241,245,249,0.28)" stroke-width="2.5" stroke-linecap="round" />
+              <circle id="needleTip" cx="140" cy="50" r="4.5" fill="#10b981" />
+            </g>
+
+            <text id="gaugePct" x="140" y="108" text-anchor="middle" font-size="42" font-weight="800" fill="#f1f5f9" class="num-display">0%</text>
+            <text id="gaugeSub" x="140" y="131" text-anchor="middle" font-size="12" font-weight="600" fill="#94a3b8" letter-spacing="0.02em">Select a boost mode below</text>
+          </svg>
+        </div>
+
+        <div class="boost-grid-3">
+          <button id="btnTextBoost" data-mode="text" type="button" class="boost-tile">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>
+            </svg>
+            <span class="boost-tile-title">Text Boost</span>
+            <span id="subTextBoost" class="boost-tile-sub num-metric">-48%</span>
+          </button>
+
+          <button id="btnMediaBoost" data-mode="media" type="button" class="boost-tile">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="m10 9 5 3-5 3V9z"/>
+            </svg>
+            <span class="boost-tile-title">Media Boost</span>
+            <span id="subMediaBoost" class="boost-tile-sub num-metric">-72%</span>
+          </button>
+
+          <button id="btnAgentBoost" data-mode="agent" type="button" class="boost-tile">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+            </svg>
+            <span class="boost-tile-title">Agent Boost</span>
+            <span id="subAgentBoost" class="boost-tile-sub num-metric">CODE CUT</span>
+          </button>
+        </div>
+
+        <div id="consoleStatusLine" class="console-status-line">
+          Live monitor active · Turns <strong style="color:var(--rose);">RED</strong> automatically above 10,000 tokens.
+        </div>
+
+        <div class="console-footer-actions">
+          <div class="num-metric" style="font-size:12px;color:var(--text-secondary);">
+            Local Saved: <strong id="consoleTotalSaved" style="color:var(--emerald);">0 tk ($0.000)</strong>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button id="consoleGhostBtn" type="button" class="btn btn-secondary btn-sm">Float Ghost HUD</button>
+            <button id="consoleOpenDashBtn" type="button" class="btn btn-primary btn-sm">Open Dashboard →</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="trust-strip">
+        <div class="trust-pill">Local-First Privacy</div>
+        <div class="trust-pill">Zero Quality Loss</div>
+        <div class="trust-pill">Fail-Open Safety</div>
+        <div class="trust-pill">&gt;10K Circuit Breaker</div>
+      </div>
+    </main>
+
+    <!-- MODE B: FULL 4-TAB LOCAL DASHBOARD -->
+    <section id="dashboardStage" class="dashboard-stage hidden">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <button id="backToConsoleBtn" class="btn btn-secondary btn-sm">← Mini Console</button>
+          <span style="font-size:12.5px;color:var(--text-secondary);">Local Ledger (~/.token-manager/state.json) · Synced with Hooks &amp; MCP</span>
+        </div>
+        <div id="dashLivePill" class="status-pill num-metric">
+          <span id="dashLiveLed" class="led led-pulse" style="background:var(--emerald);color:var(--emerald);"></span>
+          <span id="dashLiveText">3 Agents · 8,920 tk</span>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist">
+        <button class="nav-tab active" data-tab="telemetry" role="tab">
+          <span>1. Telemetry &amp; Savings</span>
+          <span class="tab-badge" id="tabBadgeLogs">0</span>
+        </button>
+        <button class="nav-tab" data-tab="budgets" role="tab">
+          <span>2. Budgets &amp; Circuit Breaker</span>
+          <span class="tab-badge" id="tabBadgeProjects">0</span>
+        </button>
+        <button class="nav-tab" data-tab="workbench" role="tab">
+          <span>3. Booster Workbench</span>
+          <span class="tab-badge">Text · Media · Agent</span>
+        </button>
+        <button class="nav-tab" data-tab="gateway" role="tab">
+          <span>4. AI Gateway &amp; Plugin</span>
+          <span class="tab-badge">4 AIs · 8 MCP</span>
+        </button>
+      </nav>
+
+      <div id="tab-telemetry" class="tab-panel active">
+        <div class="kpi-grid">
+          <div class="kpi-card" style="--kpi-accent:var(--cyan);">
+            <div class="kpi-label">Net Tokens Used</div>
+            <div class="kpi-value num-display" id="kpiUsedTokens">0</div>
+            <div class="kpi-meta" id="kpiCommandCount">0 commands tracked</div>
+          </div>
+          <div class="kpi-card" style="--kpi-accent:var(--emerald);">
+            <div class="kpi-label">Tokens Saved by Booster</div>
+            <div class="kpi-value num-display" id="kpiSavedTokens" style="color:var(--emerald);">0</div>
+            <div class="kpi-meta" id="kpiSavedPct">Average <strong>0%</strong> saved</div>
+          </div>
+          <div class="kpi-card" style="--kpi-accent:var(--indigo);">
+            <div class="kpi-label">Net Spend / Saved</div>
+            <div class="kpi-value num-display" id="kpiNetCost">$0.000</div>
+            <div class="kpi-meta" id="kpiCostSaved">Saved <strong>$0.00</strong></div>
+          </div>
+          <div class="kpi-card" style="--kpi-accent:var(--amber);">
+            <div class="kpi-label">KV-Cache Hit &amp; Speedup</div>
+            <div class="kpi-value num-display" id="kpiCacheRate">0%</div>
+            <div class="kpi-meta" id="kpiSpeedupMeta">Faster prefill TTFT</div>
+          </div>
+        </div>
+
+        <div class="grid-asymmetric">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Per-Project Token Budget Status</div>
+                <div class="card-sub">Shared locally across Dashboard, Antigravity Hooks &amp; MCP Server</div>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="jumpToBudgetBtn">+ Set Budget</button>
+            </div>
+            <div id="dashboardProjectsList"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Provider Distribution</div>
+                <div class="card-sub">Gemini · ChatGPT · Claude · DeepSeek</div>
+              </div>
+            </div>
+            <div id="providerBreakdownBox"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Per-Command Usage Ledger</div>
+              <div class="card-sub">Raw vs boosted input tokens, KV-cache hits, and estimated USD savings</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <select id="filterProject" style="width:auto;min-width:155px;">
+                <option value="all">All Projects</option>
+              </select>
+              <select id="filterProvider" style="width:auto;min-width:140px;">
+                <option value="all">All Providers</option>
+                <option value="gemini">Google Gemini</option>
+                <option value="openai">OpenAI ChatGPT</option>
+                <option value="claude">Anthropic Claude</option>
+                <option value="deepseek">DeepSeek</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Command / Task</th>
+                  <th>Project</th>
+                  <th>Model</th>
+                  <th>Raw → Boosted</th>
+                  <th>Saved</th>
+                  <th>Cost</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="usageTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-budgets" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title" id="budgetFormTitle">Create / Edit Local Project Budget</div>
+                <div class="card-sub">Enforced directly by Antigravity PreInvocation &amp; PreToolUse hooks</div>
+              </div>
+              <button id="resetBudgetFormBtn" class="btn btn-secondary btn-sm hidden">Cancel Edit</button>
+            </div>
+
+            <form id="budgetForm" class="form-grid">
+              <div class="field">
+                <label for="projName">Project Name</label>
+                <input id="projName" type="text" placeholder="e.g. Core Coding Agent" required maxlength="80" />
+              </div>
+              <div class="field">
+                <label for="projSlug">Plugin Slug</label>
+                <input id="projSlug" type="text" placeholder="core-coding-agent" maxlength="64" />
+              </div>
+              <div class="field">
+                <label for="projBudget">Max Project Token Budget</label>
+                <input id="projBudget" type="number" min="1000" max="1000000000" step="1000" value="500000" required />
+              </div>
+              <div class="field">
+                <label for="projCmdLimit">Per-Command Limit (Tokens)</label>
+                <input id="projCmdLimit" type="number" min="100" max="10000000" step="500" value="25000" required />
+              </div>
+              <div class="field">
+                <label for="projWarnPct">Soft Warning Threshold (%)</label>
+                <input id="projWarnPct" type="number" min="10" max="99" value="80" required />
+              </div>
+              <div class="field">
+                <label for="projEnforcement">Enforcement Mode</label>
+                <select id="projEnforcement">
+                  <option value="auto_boost">Auto-Boost (Escalate compression at threshold)</option>
+                  <option value="hard_stop">Hard Stop (Block calls over limit)</option>
+                  <option value="warn">Warn Only</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="projBooster">Default Booster Preset</label>
+                <select id="projBooster">
+                  <option value="turbo">Turbo Telegraphic</option>
+                  <option value="balanced">Balanced</option>
+                  <option value="ultra_a2a">Ultra @A2A/1</option>
+                  <option value="off">Off</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="projProvider">Primary AI Provider</label>
+                <select id="projProvider">
+                  <option value="gemini">Google Gemini</option>
+                  <option value="openai">OpenAI ChatGPT</option>
+                  <option value="claude">Anthropic Claude</option>
+                  <option value="deepseek">DeepSeek</option>
+                </select>
+              </div>
+              <div class="field full">
+                <label for="projModel">Primary Model</label>
+                <select id="projModel"></select>
+              </div>
+              <div class="field full">
+                <label for="projDesc">Description (Optional)</label>
+                <input id="projDesc" type="text" placeholder="Short description of agent workload" maxlength="300" />
+              </div>
+              <div class="field full" style="flex-direction:row;justify-content:flex-end;">
+                <button type="submit" class="btn btn-primary">Save Local Budget</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Budget &amp; Runaway Loop Circuit Breaker Simulator</div>
+                <div class="card-sub">Inspect real hook enforcement &amp; >10K Red Alert decisions</div>
+              </div>
+            </div>
+
+            <div class="form-grid" style="margin-bottom:12px;">
+              <div class="field">
+                <label for="simProjectSelect">Target Project</label>
+                <select id="simProjectSelect"></select>
+              </div>
+              <div class="field">
+                <label for="simIncomingTokens">Incoming Command Size (Tokens)</label>
+                <input id="simIncomingTokens" type="number" min="50" step="500" value="14500" />
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+              <button id="runBudgetSimBtn" class="btn btn-secondary" style="flex:1;">Evaluate Budget Hook</button>
+              <button id="runLoopSimBtn" class="btn btn-danger" style="flex:1;">Test &gt;10K + Loop Breaker</button>
+            </div>
+            <div id="budgetSimOutput" class="code-box" style="min-height:165px;">Run a simulation to inspect real PreInvocation &amp; Circuit Breaker output...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Configured Local Projects</div>
+              <div class="card-sub">Stored locally in ~/.token-manager/state.json</div>
+            </div>
+          </div>
+          <div id="budgetProjectsManager"></div>
+        </div>
+      </div>
+
+      <div id="tab-workbench" class="tab-panel">
+        <div class="card" style="margin-bottom:18px;">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Live Booster Workbench</div>
+              <div class="card-sub">100% Local deterministic engines: Text Boost, Agent Code Distiller, and Media Pre-Sampler</div>
+            </div>
+            <div class="pill-group" id="workbenchModePills">
+              <button class="pill-btn active" data-wb="text">Text Boost (5-Stage)</button>
+              <button class="pill-btn" data-wb="agent">Agent Boost (Code Cut)</button>
+              <button class="pill-btn" data-wb="media">Media Boost (Image/Video)</button>
+            </div>
+          </div>
+
+          <div id="wb-text">
+            <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <div class="pill-group" id="boosterPresetPills">
+                <button class="pill-btn" data-preset="balanced">Balanced</button>
+                <button class="pill-btn active" data-preset="turbo">Turbo Telegraphic</button>
+                <button class="pill-btn" data-preset="ultra_a2a">Ultra @A2A/1</button>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <select id="boosterProvider" style="width:auto;">
+                  <option value="deepseek">Measure: DeepSeek</option>
+                  <option value="gemini">Measure: Gemini</option>
+                  <option value="openai">Measure: ChatGPT</option>
+                  <option value="claude">Measure: Claude</option>
+                </select>
+                <button id="runBoostBtn" class="btn btn-primary btn-sm">Run Text Boost</button>
+                <button id="saveBoostRunBtn" class="btn btn-secondary btn-sm">Save Benchmark</button>
+              </div>
+            </div>
+
+            <div class="grid-2" style="margin-bottom:12px;">
+              <div class="field">
+                <label for="boosterInput">Original Prompt / Conversation / Logs</label>
+                <textarea id="boosterInput"></textarea>
+              </div>
+              <div class="field">
+                <label>Boosted Output (Protected Code Spans Preserved)</label>
+                <div id="boosterOutput" class="code-box" style="min-height:160px;height:100%;"></div>
+              </div>
+            </div>
+
+            <div class="kpi-grid" style="margin-bottom:12px;">
+              <div class="kpi-card" style="--kpi-accent:var(--emerald);">
+                <div class="kpi-label">Tokens Reduced</div>
+                <div class="kpi-value num-display" id="boostStatSaved" style="color:var(--emerald);">0%</div>
+                <div class="kpi-meta num-metric" id="boostStatTokens">0 → 0 tk</div>
+              </div>
+              <div class="kpi-card" style="--kpi-accent:var(--cyan);">
+                <div class="kpi-label">Prefill Speedup</div>
+                <div class="kpi-value num-display" id="boostStatSpeed">+0%</div>
+                <div class="kpi-meta">Faster time-to-first-token</div>
+              </div>
+              <div class="kpi-card" style="--kpi-accent:var(--indigo);">
+                <div class="kpi-label">KV-Cache Score</div>
+                <div class="kpi-value num-display" id="boostStatCache">0/100</div>
+                <div class="kpi-meta">Prefix cache alignment</div>
+              </div>
+              <div class="kpi-card" style="--kpi-accent:var(--amber);">
+                <div class="kpi-label">Semantic Retention</div>
+                <div class="kpi-value num-display" id="boostStatRetention">100%</div>
+                <div class="kpi-meta">Code &amp; paths locked</div>
+              </div>
+            </div>
+
+            <div class="grid-2" style="margin-bottom:0;">
+              <div class="card" style="background:var(--bg-elevated);padding:14px;">
+                <div style="font-weight:700;font-size:13px;margin-bottom:6px;">Stages Applied &amp; Smart Router</div>
+                <div id="boostStagesDetail" style="font-size:12.5px;color:var(--text-secondary);"></div>
+              </div>
+              <div class="card" style="background:var(--bg-elevated);padding:14px;">
+                <div style="font-weight:700;font-size:13px;margin-bottom:6px;">Cross-Provider Cost Matrix</div>
+                <div id="boostCostMatrix" style="font-size:12.5px;color:var(--text-secondary);"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="wb-agent" class="hidden">
+            <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <div class="pill-group" id="agentActionPills">
+                <button class="pill-btn active" data-agent-action="distill_code">Code Distiller</button>
+                <button class="pill-btn" data-agent-action="compact_tree">File Tree Compactor</button>
+              </div>
+              <button id="runAgentBoostLabBtn" class="btn btn-primary btn-sm">Run Real Agent Boost</button>
+            </div>
+            <div class="grid-2" style="margin-bottom:10px;">
+              <div class="field">
+                <label for="agentCodeInput">Raw Source Code / Repo Listing</label>
+                <textarea id="agentCodeInput" class="mono" style="font-size:12px;"></textarea>
+              </div>
+              <div class="field">
+                <label>Distilled Agent Context</label>
+                <div id="agentCodeOutput" class="code-box" style="min-height:160px;height:100%;">Click "Run Real Agent Boost" to compress code context...</div>
+              </div>
+            </div>
+            <div id="agentBoostSummary" class="banner banner-success" style="margin-bottom:0;">Ready to distill source code while preserving exports, types, and signatures.</div>
+          </div>
+
+          <div id="wb-media" class="hidden">
+            <div class="form-grid" style="margin-bottom:12px;">
+              <div class="field">
+                <label for="mediaTypeSelect">Media Type</label>
+                <select id="mediaTypeSelect">
+                  <option value="video">Video Generation / Analysis Agent</option>
+                  <option value="image">Image Generation / Critic Agent</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="mediaResSelect">Source Resolution</label>
+                <select id="mediaResSelect">
+                  <option value="1080p">1080p HD</option>
+                  <option value="4k">4K Ultra HD</option>
+                  <option value="720p">720p</option>
+                </select>
+              </div>
+              <div class="field full">
+                <label for="mediaPromptInput">Visual Prompt / Shot Instruction</label>
+                <input id="mediaPromptInput" type="text" value="Please make sure to create a very detailed and cinematic studio commercial video of a minimalist smartwatch rotating on dark obsidian glass" />
+              </div>
+            </div>
+            <button id="runMediaBoostLabBtn" class="btn btn-primary btn-sm" style="margin-bottom:12px;">Optimize Media Pipeline</button>
+            <div id="mediaBoostOutput" class="code-box" style="min-height:140px;">Click "Optimize Media Pipeline" to compile visual spec, ffmpeg pre-sampler command, and retry savings...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Saved Local Benchmarks</div>
+              <div class="card-sub">Stored locally in ~/.token-manager/state.json</div>
+            </div>
+          </div>
+          <div id="savedBoosterRunsList"></div>
+        </div>
+      </div>
+
+      <div id="tab-gateway" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Local Multi-AI Gateway</div>
+                <div class="card-sub">Send boosted requests directly from your machine to Gemini, ChatGPT, Claude, or DeepSeek</div>
+              </div>
+            </div>
+
+            <form id="gatewayForm" class="form-grid">
+              <div class="field">
+                <label for="gwProject">Project</label>
+                <select id="gwProject"></select>
+              </div>
+              <div class="field">
+                <label for="gwCommandType">Workload Type</label>
+                <select id="gwCommandType">
+                  <option value="chat">General Chat</option>
+                  <option value="code_explore">Code Exploration</option>
+                  <option value="agent_handoff">Agent-to-Agent Handoff</option>
+                  <option value="tool_output">Tool / Log Analysis</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="gwProvider">AI Provider</label>
+                <select id="gwProvider">
+                  <option value="gemini">Google Gemini</option>
+                  <option value="openai">OpenAI ChatGPT</option>
+                  <option value="claude">Anthropic Claude</option>
+                  <option value="deepseek">DeepSeek</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="gwModel">Model</label>
+                <select id="gwModel"></select>
+              </div>
+              <div class="field">
+                <label for="gwPreset">Booster Preset</label>
+                <select id="gwPreset">
+                  <option value="turbo">Turbo Telegraphic</option>
+                  <option value="ultra_a2a">Ultra @A2A/1</option>
+                  <option value="balanced">Balanced</option>
+                  <option value="off">Off</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="gwApiKey">API Key (Optional · Never stored)</label>
+                <input id="gwApiKey" type="password" placeholder="Leave blank for Dry-Run simulator" autocomplete="off" />
+              </div>
+              <div class="field full">
+                <label for="gwPrompt">Prompt</label>
+                <textarea id="gwPrompt" style="min-height:105px;">Could you please help me carefully analyze the authentication middleware in /src/api/auth.ts and ensure that token validation handles expired sessions cleanly without adding latency?</textarea>
+              </div>
+              <div class="field full" style="flex-direction:row;justify-content:flex-end;">
+                <button type="submit" class="btn btn-primary" id="gwSendBtn">Send via Local Gateway</button>
+              </div>
+            </form>
+
+            <div style="margin-top:14px;">
+              <div style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:6px;">Gateway Response</div>
+              <div id="gwOutput" class="code-box" style="min-height:125px;">Ready to route local requests across Gemini, ChatGPT, Claude, and DeepSeek...</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Antigravity Plugin Bundle (`.agents/plugins/token-manager/`)</div>
+                <div class="card-sub">Drop-in Hooks, 8-Tool MCP Server, Agent Rules &amp; Skill</div>
+              </div>
+              <button id="copyPluginFileBtn" class="btn btn-secondary btn-sm">Copy File</button>
+            </div>
+
+            <div class="banner banner-success" style="margin-bottom:12px;">
+              <div>
+                <strong>Local OpenAI-Compatible Proxy:</strong>
+                <span class="mono" id="proxyEndpointLabel">/v1/chat/completions</span>
+                <div style="opacity:0.85;margin-top:2px;">Pass <span class="mono">model: "deepseek/deepseek-chat"</span> or <span class="mono">"gemini/gemini-2.5-flash"</span> with header <span class="mono">X-TM-Booster: turbo</span>.</div>
+              </div>
+            </div>
+
+            <div class="pill-group" id="pluginFileTabs" style="margin-bottom:10px;"></div>
+            <div id="pluginFileViewer" class="code-box" style="max-height:340px;">Loading plugin bundle...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- FLOATING TRANSPARENT GHOST HUD -->
+  <div id="ghostHudDock" class="ghost-hud-dock hidden">
+    <div id="ghostPill" class="ghost-pill">
+      <span id="ghostLed" class="led led-pulse" style="background:var(--emerald);color:var(--emerald);"></span>
+      <span id="ghostAgents" class="num-metric" style="font-weight:700;">3 AG</span>
+      <span class="live-divider"></span>
+      <span id="ghostTokens" class="num-metric" style="font-weight:800;color:var(--emerald);">8,920 tk</span>
+      <span id="ghostPct" class="num-metric" style="font-weight:700;color:var(--text-secondary);">-68%</span>
+      <span class="live-divider"></span>
+      <button id="ghostBurstBtn" type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px;border-radius:999px;font-size:11px;">+10K</button>
+      <button id="ghostAgentBoostBtn" type="button" class="btn btn-primary btn-sm" style="padding:3px 9px;border-radius:999px;font-size:11px;">Agent Boost</button>
+      <button id="ghostCloseBtn" type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px;border-radius:999px;font-size:11px;">Hide</button>
+    </div>
+  </div>
+
+  <!-- SHAREABLE WEEKLY SAVINGS CARD MODAL -->
+  <div id="shareModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <span style="font-weight:800;font-size:15px;">Weekly Savings Card</span>
+        <button id="closeShareModalBtn" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+
+      <div class="savings-card-preview">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <span style="font-weight:800;font-size:14px;letter-spacing:-0.02em;">⚡ Token Manager</span>
+          <span class="badge badge-emerald">Local-First · MIT Open-Source</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;">This Week I Saved</div>
+        <div id="shareCardPct" class="num-display" style="font-size:44px;font-weight:800;color:var(--emerald);line-height:1.1;margin:4px 0;">-67.9%</div>
+        <div id="shareCardDetail" class="num-metric" style="font-size:14px;font-weight:600;color:var(--text-primary);margin-bottom:14px;">
+          0 tokens ($0.000 saved) across Gemini, ChatGPT, Claude &amp; DeepSeek
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-secondary);padding-top:10px;border-top:1px solid rgba(148,163,184,0.18);">
+          <span>Text · Media · Agent Boost</span>
+          <span>github.com/WarrenTachan/token-manager-plugin</span>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button id="copyShareTextBtn" class="btn btn-secondary btn-sm">Copy Post Text</button>
+        <button id="downloadSharePngBtn" class="btn btn-primary btn-sm">Download PNG Card</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

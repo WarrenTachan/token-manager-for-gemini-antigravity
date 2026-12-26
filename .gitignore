@@ -1,0 +1,33 @@
+# Dependencies & Runtime
+node_modules/
+.tm-data/
+*.log
+npm-debug.log*
+.DS_Store
+
+# Secrets, Keys & Environment Variables (NEVER commit!)
+.env
+.env.*
+*.env
+*.key
+*.pem
+*.p12
+*.pfx
+*secret*
+*credentials*
+serviceAccount*.json
+id_rsa*
+
+# Private Cloud / Firebase Configs (Excluded from Public Free Edition)
+.firebaserc
+firebase-applet-config.json
+firebase-blueprint.json
+firestore.rules
+
+# Build & Archive Artifacts
+dist/
+coverage/
+.cache/
+.turbo/
+*.zip
+*.tar.gz
