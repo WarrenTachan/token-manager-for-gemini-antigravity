@@ -48,7 +48,7 @@ export function agentIdFor(payload) {
  * @param {object} opts { hook, status, title, prompt, activityText, heartbeat, timeoutMs }
  */
 export async function syncAgent(payload, opts = {}) {
-  const { hook = 'hook', status = 'running', title = '', prompt = '', activityText = '', heartbeat = true, timeoutMs = 1200 } = opts;
+  const { hook = 'hook', status = 'running', title = '', prompt = '', activityText = '', heartbeat = true, timeoutMs = 3500 } = opts;
   const base = resolveSyncUrl();
   if (!base) {
     trace(`${hook} skipped:no-sync-url`);
