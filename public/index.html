@@ -66,13 +66,10 @@
           </div>
 
           <div class="model-connect-wrap">
-            <select id="consoleModelSelect" class="model-mini-select" aria-label="Connected AI Model">
-              <option value="gemini|gemini-2.5-flash">Gemini 2.5 Flash</option>
-              <option value="gemini|gemini-2.5-pro">Gemini 2.5 Pro</option>
-              <option value="deepseek|deepseek-chat">DeepSeek V3</option>
-              <option value="claude|claude-3-7-sonnet-latest">Claude 3.7 Sonnet</option>
-              <option value="openai|gpt-4o">ChatGPT GPT-4o</option>
-            </select>
+            <span id="consoleModelBadge" class="model-auto-badge" title="Auto-synced with active Antigravity model">
+              <span class="model-auto-tag">AUTO</span>
+              <span id="consoleModelName">Gemini 2.5 Pro</span>
+            </span>
             <button id="modelConnectBtn" type="button" class="connect-pill is-connected" aria-pressed="true">
               <span id="connectLed" class="led led-pulse" style="background:var(--emerald);color:var(--emerald);"></span>
               <span id="connectLabel">Connected</span>
@@ -203,12 +200,34 @@
         </div>
       </div>
 
-      <div class="trust-strip">
-        <div class="trust-pill">Local-First Sync</div>
-        <div class="trust-pill">Real Token Counter</div>
-        <div class="trust-pill">Multi-Mode Stack</div>
-        <div class="trust-pill">&gt;10K Red Alert</div>
-      </div>
+      <section class="console-telemetry-section" aria-label="Telemetry and Savings">
+        <div class="console-telemetry-head">
+          <span class="console-telemetry-title">Telemetry &amp; Savings</span>
+          <span id="consoleTelemetryMeta" class="console-telemetry-sub num-metric">Synced with active Boost modes · Real USD calculation</span>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi-card" style="--kpi-accent:var(--cyan);">
+            <div class="kpi-label">Net Tokens Used</div>
+            <div class="kpi-value num-display" id="consoleKpiUsed">0</div>
+            <div class="kpi-meta" id="consoleKpiCmds">0 requests tracked</div>
+          </div>
+          <div class="kpi-card" style="--kpi-accent:var(--emerald);">
+            <div class="kpi-label">Tokens Saved by Booster</div>
+            <div class="kpi-value num-display" id="consoleKpiSaved" style="color:var(--emerald);">0</div>
+            <div class="kpi-meta" id="consoleKpiSavedPct">Average <strong>0%</strong> reduction</div>
+          </div>
+          <div class="kpi-card" style="--kpi-accent:var(--indigo);">
+            <div class="kpi-label">Net Spend / Saved</div>
+            <div class="kpi-value num-display" id="consoleKpiCost">$0.00</div>
+            <div class="kpi-meta" id="consoleKpiCostSaved">Saved <strong>$0.00</strong></div>
+          </div>
+          <div class="kpi-card" style="--kpi-accent:var(--amber);">
+            <div class="kpi-label">KV-Cache Hit &amp; Speedup</div>
+            <div class="kpi-value num-display" id="consoleKpiCache">0%</div>
+            <div class="kpi-meta" id="consoleKpiSpeedup">Faster prefill TTFT</div>
+          </div>
+        </div>
+      </section>
 
       <section class="pro-preview-section" aria-label="Full Dashboard Pro Feature Preview">
         <div class="pro-preview-blur" aria-hidden="true">

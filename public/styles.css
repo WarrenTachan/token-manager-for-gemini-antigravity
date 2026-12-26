@@ -844,22 +844,51 @@ input:focus, select:focus, textarea:focus {
   gap: 6px;
 }
 
-.model-mini-select {
-  appearance: none;
+.model-auto-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   background: rgba(19, 29, 51, 0.95);
-  border: 1px solid var(--border);
+  border: 1px solid rgba(6, 182, 212, 0.34);
   border-radius: 999px;
   color: var(--text-primary);
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 700;
   padding: 4px 10px;
-  cursor: pointer;
-  outline: none;
-  max-width: 150px;
+  white-space: nowrap;
 }
 
-.model-mini-select:focus {
-  border-color: var(--cyan);
+.model-auto-tag {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cyan);
+}
+
+.console-telemetry-section {
+  margin-top: 20px;
+}
+
+.console-telemetry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 0 2px;
+}
+
+.console-telemetry-title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.console-telemetry-sub {
+  font-size: 11.5px;
+  color: var(--text-secondary);
 }
 
 .connect-pill {

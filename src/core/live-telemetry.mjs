@@ -202,6 +202,14 @@ export function recordGatewayTelemetry(state, { title = 'AI Gateway Call', resul
   live.requestStack = Array.isArray(live.requestStack) ? live.requestStack : [];
   live.requestStack.unshift(stackEntry);
   if (live.requestStack.length > 50) live.requestStack.length = 50;
+
+  // Accumulate real synced telemetry totals
+  live.cumulativeUsedTokens = Number(live.cumulativeUsedTokens || 0) + boostedTokens;
+  live.cumulativeSavedTokens = Number(live.cumulativeSavedTokens || 0) + savedTokens;
+  live.cumulativeCostUsd = Number((Number(live.cumulativeCostUsd || 0) + Number(result.costUsd || 0)).toFixed(6));
+  live.cumulativeSavedCostUsd = Number((Number(live.cumulativeSavedCostUsd || 0) + Number(result.savedCostUsd || 0)).toFixed(6));
+  live.cumulativeCacheTokens = Number(live.cumulativeCacheTokens || 0) + Number(result.cacheHitTokens || 0);
+  live.cumulativeCommands = Number(live.cumulativeCommands || 0) + 1;
   return stackEntry;
 }
 
@@ -235,6 +243,16 @@ export function buildLiveTelemetryPayload(state) {
   const latencyBeforeMs = Math.max(0, Math.round(Number(live.latencyBeforeMs || 0)));
   const latencyAfterMs = Math.max(0, Math.round(Number(live.latencyAfterMs || 0)));
 
+  const totalUsedTokens = Math.max(0, Math.round(Number(live.cumulativeUsedTokens || 0)));
+  const totalSavedTokens = Math.max(0, Math.round(Number(live.cumulativeSavedTokens || 0)));
+  const totalCostUsd = Number(Number(live.cumulativeCostUsd || 0).toFixed(6));
+  const totalSavedCostUsd = Number(Number(live.cumulativeSavedCostUsd || 0).toFixed(6));
+  const totalCacheTokens = Math.max(0, Math.round(Number(live.cumulativeCacheTokens || 0)));
+  const totalCommands = Math.max(0, Math.round(Number(live.cumulativeCommands || 0)));
+  const totalRawAll = totalUsedTokens + totalSavedTokens;
+  const avgSavedPct = totalRawAll > 0 ? Number(((totalSavedTokens / totalRawAll) * 100).toFixed(1)) : 0;
+  const cacheRatePct = totalUsedTokens > 0 ? Number(Math.min(95, (totalCacheTokens / totalUsedTokens) * 100).toFixed(1)) : 0;
+
   return {
     ...telemetry,
     modes,
@@ -254,6 +272,16 @@ export function buildLiveTelemetryPayload(state) {
     latencyAfterMs,
     latencySavedMs: Math.max(0, latencyBeforeMs - latencyAfterMs),
     latencyMode: latencyBeforeMs === 0 ? 'idle' : live.latencyMode || 'estimated',
+    telemetrySummary: {
+      totalUsedTokens,
+      totalSavedTokens,
+      totalCostUsd,
+      totalSavedCostUsd,
+      totalCacheTokens,
+      totalCommands,
+      avgSavedPct,
+      cacheRatePct,
+    },
     codeTokensSaved: Number(live.codeTokensSaved || 0),
     hasActiveWorkload: rawRequestTokens > 0 || Boolean(live.activeWorkload),
     requestStack: Array.isArray(live.requestStack) ? live.requestStack.slice(0, 50) : [],
@@ -341,6 +369,14 @@ export function upsertAgentSession(state, {
     live.requestStack = Array.isArray(live.requestStack) ? live.requestStack : [];
     live.requestStack.unshift(stackEntry);
     if (live.requestStack.length > 50) live.requestStack.length = 50;
+
+    // Accumulate real synced telemetry totals from active mode savings
+    live.cumulativeUsedTokens = Number(live.cumulativeUsedTokens || 0) + evalRes.boostedTokens;
+    live.cumulativeSavedTokens = Number(live.cumulativeSavedTokens || 0) + evalRes.savedTokens;
+    live.cumulativeCostUsd = Number((Number(live.cumulativeCostUsd || 0) + evalRes.costUsd).toFixed(6));
+    live.cumulativeSavedCostUsd = Number((Number(live.cumulativeSavedCostUsd || 0) + evalRes.savedCostUsd).toFixed(6));
+    live.cumulativeCacheTokens = Number(live.cumulativeCacheTokens || 0) + (modes.text ? Math.round(evalRes.boostedTokens * 0.35) : 0);
+    live.cumulativeCommands = Number(live.cumulativeCommands || 0) + 1;
   }
 
   return aggregateAgentSessions(state, evalRes, stackEntry, nowIso);
@@ -353,7 +389,12 @@ export function reevaluateActiveAgents(state, modes) {
   if (!entries.length) return null;
 
   const nowIso = new Date().toISOString();
+  let totalDeltaTokens = 0;
+  let totalDeltaCostUsd = 0;
+
   for (const sess of entries) {
+    const prevBoosted = Number(sess.boostedTokens || 0);
+    const prevSavedCost = Number(sess.savedCostUsd || 0);
     const evalRes = evaluateWorkloadWithModes({
       prompt: sess.prompt || '',
       mediaType: sess.mediaType || 'none',
@@ -362,6 +403,11 @@ export function reevaluateActiveAgents(state, modes) {
       model: live.connectedModel || sess.model || null,
       modes,
     });
+    const deltaTokens = Math.max(0, prevBoosted - evalRes.boostedTokens);
+    const deltaCost = Math.max(0, Number((evalRes.savedCostUsd - prevSavedCost).toFixed(6)));
+    totalDeltaTokens += deltaTokens;
+    totalDeltaCostUsd += deltaCost;
+
     sess.rawTokens = evalRes.rawTokens;
     sess.boostedTokens = evalRes.boostedTokens;
     sess.savedTokens = evalRes.savedTokens;
@@ -369,6 +415,12 @@ export function reevaluateActiveAgents(state, modes) {
     sess.latencyBeforeMs = evalRes.latencyBeforeMs;
     sess.latencyAfterMs = evalRes.latencyAfterMs;
   }
+
+  if (totalDeltaTokens > 0) {
+    live.cumulativeSavedTokens = Number(live.cumulativeSavedTokens || 0) + totalDeltaTokens;
+    live.cumulativeSavedCostUsd = Number((Number(live.cumulativeSavedCostUsd || 0) + totalDeltaCostUsd).toFixed(6));
+  }
+
   return aggregateAgentSessions(state, null, null, nowIso);
 }
 

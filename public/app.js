@@ -282,11 +282,27 @@ function syncLatencyBarUI() {
 
 function syncSessionSavedUI() {
   const exactPct = getExactReductionPct();
-  $('consoleTotalSaved').textContent = `${fmtCompact(state.sessionSavedTokens)} tk (${fmtUsd(state.sessionSavedCostUsd)})`;
-  $('viewStackBtn').textContent = `View Stack (${state.sessionStack.length})`;
-  $('shareCardPct').textContent = fmtPct(exactPct);
+  const ts = state.telemetrySummary || {};
+  const syncedSavedTokens = Math.max(Number(ts.totalSavedTokens || 0), state.sessionSavedTokens);
+  const syncedSavedCost = Math.max(Number(ts.totalSavedCostUsd || 0), state.sessionSavedCostUsd);
+  const stackCount = state.sessionStack.length || state.serverStack.length;
+
+  $('consoleTotalSaved').textContent = `${fmtCompact(syncedSavedTokens)} tk (${fmtUsd(syncedSavedCost)})`;
+  $('viewStackBtn').textContent = `View Stack (${stackCount})`;
+  $('shareCardPct').textContent = fmtPct(ts.avgSavedPct || exactPct);
   $('shareCardDetail').textContent =
-    `${fmtNum(state.sessionSavedTokens)} tokens (${fmtUsd(state.sessionSavedCostUsd)} saved) in this session`;
+    `${fmtNum(syncedSavedTokens)} tokens (${fmtUsd(syncedSavedCost)} saved) across active Boost modes`;
+
+  if ($('consoleKpiUsed')) {
+    $('consoleKpiUsed').textContent = fmtNum(ts.totalUsedTokens || 0);
+    $('consoleKpiCmds').textContent = `${fmtNum(ts.totalCommands || 0)} requests tracked`;
+    $('consoleKpiSaved').textContent = fmtNum(syncedSavedTokens);
+    replaceContent($('consoleKpiSavedPct'), 'Average ', h('strong', {}, `${ts.avgSavedPct || 0}%`), ' reduction');
+    $('consoleKpiCost').textContent = fmtUsd(ts.totalCostUsd || 0);
+    replaceContent($('consoleKpiCostSaved'), 'Saved ', h('strong', {}, fmtUsd(syncedSavedCost)));
+    $('consoleKpiCache').textContent = `${ts.cacheRatePct || 0}%`;
+    $('consoleKpiSpeedup').textContent = `${fmtCompact(ts.totalCacheTokens || 0)} cached tokens`;
+  }
 }
 
 function syncCockpitUI() {
@@ -302,16 +318,12 @@ function syncCockpitUI() {
   $('liveTokensVal').textContent = formattedLive;
   $('liveTokensVal').style.color = isRed ? '#f43f5e' : state.liveTokens > 0 ? '#10b981' : 'var(--text-secondary)';
 
-  $('ghostModelBadge').textContent = state.connectedModelName || state.connectedModel;
+  const modelLabel = state.connectedModelName || state.connectedModel || 'Gemini 2.5 Pro';
+  $('consoleModelName').textContent = modelLabel;
+  $('ghostModelBadge').textContent = modelLabel;
   $('ghostAgents').textContent = `${state.activeAgents} AG`;
   $('ghostTokens').textContent = formattedLive;
   $('ghostTokens').style.color = isRed ? '#f43f5e' : '#10b981';
-
-  const selectVal = `${state.connectedProvider}|${state.connectedModel}`;
-  const modelSel = $('consoleModelSelect');
-  if ([...modelSel.options].some((o) => o.value === selectVal)) {
-    modelSel.value = selectVal;
-  }
 
   const connBtn = $('modelConnectBtn');
   connBtn.classList.toggle('is-connected', state.isConnected);
@@ -374,7 +386,7 @@ function syncCockpitUI() {
   if (isRed) {
     statusEl.textContent = `RED ALERT (>10,000 tk): Currently ${formattedLive}. Enable Text, Media, or Agent Boost to cut token burn.`;
   } else if (!state.isConnected) {
-    statusEl.textContent = `${state.connectedModelName} disconnected · Click Connected toggle above to resume requests.`;
+    statusEl.textContent = `${modelLabel} disconnected · Click Connected toggle above to resume requests.`;
   } else if (state.rawRequestTokens > 0) {
     const savedNow = Math.max(0, state.rawRequestTokens - state.liveTokens);
     statusEl.textContent =
@@ -431,6 +443,9 @@ function applyServerTelemetry(data) {
   state.latencyBeforeMs = Number(data.latencyBeforeMs || 0);
   state.latencyAfterMs = Number(data.latencyAfterMs || 0);
   state.latencyMode = data.latencyMode || (state.latencyBeforeMs > 0 ? 'estimated' : 'idle');
+  if (data.telemetrySummary && typeof data.telemetrySummary === 'object') {
+    state.telemetrySummary = data.telemetrySummary;
+  }
   if (data.connectedProvider) state.connectedProvider = data.connectedProvider;
   if (data.connectedModel) state.connectedModel = data.connectedModel;
   if (data.connectedModelName) state.connectedModelName = data.connectedModelName;
@@ -1089,10 +1104,6 @@ async function bootstrap() {
 
   $('modelConnectBtn').addEventListener('click', () => {
     syncModelConnection(!state.isConnected, state.connectedProvider, state.connectedModel);
-  });
-  $('consoleModelSelect').addEventListener('change', (e) => {
-    const [prov, mod] = String(e.target.value || 'gemini|gemini-2.5-flash').split('|');
-    syncModelConnection(true, prov, mod);
   });
 
   $('viewStackBtn').addEventListener('click', () => {
