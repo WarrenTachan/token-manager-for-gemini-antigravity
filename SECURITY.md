@@ -9,7 +9,7 @@ Token Manager is designed to run locally on your machine without a Token Manager
 3. **Local State & Hardening**:
    - Local usage telemetry is stored only in `~/.token-manager/state.json` (or `$PLUGIN_DATA`) using exclusive lockfiles (`wx`) and atomic temp-file renames to prevent concurrent write races (CWE-367).
    - Mutating HTTP routes enforce localhost `Origin` checks to defend against cross-site browser requests.
-   - Untrusted user prompts paired with a system prompt are wrapped in `<untrusted_user_input>` boundary tags with override-pattern detection (OWASP-LLM01 defense-in-depth).
+   - Gateway endpoints (`/api/gateway/chat`, `/v1/chat/completions`) run in explicit non-privileged `data_only_no_tools` completion mode with immutable server-owned system profiles, centralized OWASP-LLM01 prompt boundary validation (`validateUntrustedGatewayInput` + `<untrusted_user_input>` delimiters + client pre-flight checks), and OWASP-LLM02 sensitive output redaction (`redactSensitiveOutput`).
 4. **Fail-Open Hook Behavior**: Antigravity lifecycle hooks are designed to catch errors and fail open so your workflow is not unexpectedly interrupted.
 5. **Open-Source Auditability**: All engines (`src/core/`), hooks (`.agents/plugins/token-manager/hooks/`), and the MCP server (`.agents/plugins/token-manager/mcp/server.mjs`) are open-source under the MIT License.
 

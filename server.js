@@ -23,7 +23,9 @@ import { runMediaBooster } from './src/core/media-booster.mjs';
 import {
   evaluateBudget,
   executeGatewayCall,
+  redactSensitiveOutput,
   sanitizePromptBoundary,
+  validateUntrustedGatewayInput,
 } from './src/core/providers.mjs';
 import {
   loadLocalState,
@@ -78,7 +80,7 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, edition: 'free-local-first', version: '1.0.1' });
+  res.json({ ok: true, edition: 'free-local-first', version: '1.0.5' });
 });
 
 app.get('/api/providers', (_req, res) => {
@@ -268,59 +270,50 @@ const SYSTEM_PROFILES = Object.freeze({
   completion: 'Provide concise, verified code completions without conversational filler.',
 });
 
+// Data-only text completion gateway (non-privileged: zero tool/shell/filesystem execution)
 app.post('/api/gateway/chat', async (req, res) => {
   try {
-    const body = req.body || {};
-    const projectSlug = slugifyProject(body.projectSlug || 'default-workspace');
-    const provider = ALLOWED_PROVIDERS.has(body.provider) ? body.provider : 'gemini';
-    const model = body.model ? String(body.model).slice(0, 80) : null;
-    const rawUserInput = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 120_000) : '';
-    const boosterPreset = ALLOWED_PRESETS.has(body.boosterPreset) ? body.boosterPreset : 'turbo';
-    const contentType = typeof body.contentType === 'string' ? body.contentType : 'auto';
-    const commandType = Object.hasOwn(SYSTEM_PROFILES, body.commandType) ? body.commandType : 'chat';
-    const serverSystemInstruction = SYSTEM_PROFILES[commandType];
+    const validated = validateUntrustedGatewayInput({
+      rawBody: req.body,
+      allowedProviders: ALLOWED_PROVIDERS,
+      allowedPresets: ALLOWED_PRESETS,
+      systemProfiles: SYSTEM_PROFILES,
+    });
+    if (!validated.ok) {
+      return res.status(validated.status).json({
+        error: validated.error,
+        securityFlags: validated.securityFlags,
+      });
+    }
 
+    const projectSlug = slugifyProject(req.body?.projectSlug || 'default-workspace');
     // Load authoritative budget from local server store (never trust client-submitted budget caps)
     const currentState = loadLocalState();
     const serverBudget = currentState.projects?.[projectSlug] || null;
 
-    if (!rawUserInput) {
-      return res.status(400).json({ error: 'Prompt is required.' });
-    }
-
-    // OWASP-LLM01 guard: reject indirect prompt-injection & role-spoofing attempts before dispatch
-    const boundary = sanitizePromptBoundary({
-      prompt: rawUserInput,
-      systemPrompt: serverSystemInstruction,
-    });
-    if (boundary.securityFlags.length > 0) {
-      return res.status(400).json({
-        error: 'Blocked by OWASP-LLM01 prompt boundary policy.',
-        securityFlags: boundary.securityFlags,
-      });
-    }
-
     const apiKey = String(req.headers['x-provider-api-key'] || '').trim();
     const result = await executeGatewayCall({
-      provider,
-      model,
-      prompt: boundary.safeUser,
-      systemPrompt: serverSystemInstruction,
+      provider: validated.provider,
+      model: validated.model,
+      prompt: validated.safeUser,
+      systemPrompt: validated.serverSystemInstruction,
       apiKey,
-      boosterPreset,
-      contentType,
+      boosterPreset: validated.boosterPreset,
+      contentType: validated.contentType,
       budget: serverBudget,
       simulateIfNoKey: true,
+      privilegedToolsEnabled: false,
     });
 
     if (result.blocked) {
       return res.status(429).json(result);
     }
 
+    const safeReply = redactSensitiveOutput(result.reply);
     appendLocalUsage({
       projectSlug,
-      commandTitle: boundary.safeUser.replace(/\s+/g, ' ').slice(0, 110),
-      commandType,
+      commandTitle: validated.safeUser.replace(/\s+/g, ' ').slice(0, 110),
+      commandType: validated.commandType,
       provider: result.provider,
       model: result.model,
       rawInputTokens: result.rawInputTokens,
@@ -334,13 +327,13 @@ app.post('/api/gateway/chat', async (req, res) => {
       status: result.status,
     });
 
-    res.json(result);
+    res.json({ ...result, reply: safeReply });
   } catch (err) {
     res.status(502).json({ error: String(err?.message || err) });
   }
 });
 
-// OpenAI-Compatible Multi-AI Proxy
+// OpenAI-Compatible Multi-AI Proxy (data-only completion mode; client tool/function schemas ignored)
 app.post('/v1/chat/completions', async (req, res) => {
   try {
     const body = req.body || {};
@@ -351,8 +344,8 @@ app.post('/v1/chat/completions', async (req, res) => {
     let model = rawModel;
     if (rawModel.includes('/')) {
       const [p, ...rest] = rawModel.split('/');
-      provider = p.toLowerCase();
-      model = rest.join('/');
+      provider = ALLOWED_PROVIDERS.has(p.toLowerCase()) ? p.toLowerCase() : 'gemini';
+      model = rest.join('/').slice(0, 80);
     } else if (/^gpt-|^o[134]/i.test(rawModel)) {
       provider = 'openai';
     } else if (/^claude-/i.test(rawModel)) {
@@ -387,7 +380,8 @@ app.post('/v1/chat/completions', async (req, res) => {
     const apiKey =
       String(req.headers['x-provider-api-key'] || '').trim() ||
       (authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '');
-    const boosterPreset = String(req.headers['x-tm-booster'] || 'turbo');
+    const reqPreset = String(req.headers['x-tm-booster'] || 'turbo');
+    const boosterPreset = ALLOWED_PRESETS.has(reqPreset) ? reqPreset : 'turbo';
 
     const result = await executeGatewayCall({
       provider,
@@ -397,18 +391,20 @@ app.post('/v1/chat/completions', async (req, res) => {
       apiKey: apiKey === 'demo' ? '' : apiKey,
       boosterPreset,
       simulateIfNoKey: true,
+      privilegedToolsEnabled: false,
     });
 
     if (result.blocked) {
       return res.status(429).json({ error: { message: result.reason, type: 'token_budget_exceeded' } });
     }
 
+    const safeReply = redactSensitiveOutput(result.reply);
     res.json({
       id: `tm-${Date.now()}`,
       object: 'chat.completion',
       created: Math.floor(Date.now() / 1000),
       model: `${result.provider}/${result.model}`,
-      choices: [{ index: 0, message: { role: 'assistant', content: result.reply }, finish_reason: 'stop' }],
+      choices: [{ index: 0, message: { role: 'assistant', content: safeReply }, finish_reason: 'stop' }],
       usage: {
         prompt_tokens: result.boostedInputTokens,
         completion_tokens: result.outputTokens,
@@ -417,6 +413,7 @@ app.post('/v1/chat/completions', async (req, res) => {
       },
       token_manager: {
         simulated: result.simulated,
+        execution_mode: result.executionMode,
         raw_input_tokens: result.rawInputTokens,
         saved_tokens: result.savedTokens,
         compression_pct: result.boostResult.compressionPct,

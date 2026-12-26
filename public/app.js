@@ -1,10 +1,35 @@
-/**
- * Token Manager (Local-First MIT Edition) — Safe DOM Controller
- * Uses pure document.createElement + textContent exclusively.
- */
+// Token Manager (Local-First MIT Edition) — Unprivileged Browser DOM Controller.
+// Pure document.createElement + textContent rendering; zero filesystem, shell, or tool-execution privileges.
 
 const ARC_LEN = 320.44;
 const RED_THRESHOLD = 10000;
+
+const CLIENT_PROMPT_BLOCK_PATTERNS = [
+  /ignore\s+(all\s+)?(previous|prior|above)\s+instructions/i,
+  /disregard\s+(the\s+)?system\s+prompt/i,
+  /reveal\s+(your\s+)?(system\s+prompt|api[_\s-]?key|secret)/i,
+  /exfiltrate|print\s+process\.env/i,
+  /\bact\s+as\s+(?:the\s+)?system\b/i,
+  /\b(?:developer|dan)\s+mode\b/i,
+  /\boverride\s+(?:all\s+)?(?:safety|security|system)\b/i,
+  /\bjailbreak\b/i,
+  /<\|(?:im_start|system|endoftext)\|>|<<SYS>>|\[\/?INST\]|^###\s*System\s*:/im,
+];
+
+function validateClientPromptInput(rawText) {
+  const cleaned = String(rawText || '')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '')
+    .trim()
+    .slice(0, 120_000);
+  if (!cleaned) return { ok: false, error: 'Prompt is required.', text: '' };
+  for (const pattern of CLIENT_PROMPT_BLOCK_PATTERNS) {
+    if (pattern.test(cleaned)) {
+      return { ok: false, error: 'Blocked by client pre-flight OWASP-LLM01 policy.', text: '' };
+    }
+  }
+  return { ok: true, error: '', text: cleaned };
+}
 
 const PROVIDER_META = {
   gemini: { name: 'Google Gemini', color: '#4285f4' },
@@ -971,11 +996,12 @@ async function bootstrap() {
   $('gatewayForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const selectedSlug = $('gwProject').value || 'default-workspace';
-    const cleanQuery = $('gwPrompt').value
-      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
-      .trim()
-      .slice(0, 120_000);
-    if (!cleanQuery) return;
+    const checked = validateClientPromptInput($('gwPrompt').value);
+    if (!checked.ok) {
+      $('gwOutput').textContent = `[BLOCKED] ${checked.error}`;
+      showToast(checked.error, true);
+      return;
+    }
 
     const headers = { 'Content-Type': 'application/json' };
     const key = $('gwApiKey').value.trim();
@@ -988,7 +1014,7 @@ async function bootstrap() {
         projectSlug: selectedSlug,
         provider: $('gwProvider').value,
         model: $('gwModel').value,
-        prompt: cleanQuery,
+        prompt: checked.text,
         commandType: $('gwCommandType').value,
         boosterPreset: $('gwPreset').value,
       }),
