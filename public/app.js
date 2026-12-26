@@ -840,24 +840,39 @@ async function bootstrap() {
 
   document.querySelectorAll('.nav-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b === btn));
-      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${btn.dataset.tab}`));
+      const targetTab = btn.dataset.tab;
+      document.querySelectorAll('.nav-tab').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      document.querySelectorAll('.tab-panel').forEach((p) => {
+        p.classList.toggle('active', p.id === `tab-${targetTab}`);
+      });
     });
   });
-  $('jumpToBudgetBtn').addEventListener('click', () => document.querySelector('[data-tab="budgets"]').click());
+  $('jumpToBudgetBtn').addEventListener('click', () => {
+    document.querySelector('[data-tab="budgets"]').click();
+  });
 
   $('workbenchModePills').querySelectorAll('[data-wb]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      $('workbenchModePills').querySelectorAll('[data-wb]').forEach((b) => b.classList.toggle('active', b === btn));
-      ['text', 'agent', 'media'].forEach((k) => $(`wb-${k}`).classList.toggle('hidden', k !== btn.dataset.wb));
+      const targetWb = btn.dataset.wb;
+      $('workbenchModePills').querySelectorAll('[data-wb]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      for (const k of ['text', 'agent', 'media']) {
+        $(`wb-${k}`).classList.toggle('hidden', k !== targetWb);
+      }
     });
   });
 
   $('agentActionPills').querySelectorAll('[data-agent-action]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.activeAgentAction = btn.dataset.agentAction;
-      $('agentActionPills').querySelectorAll('[data-agent-action]').forEach((b) => b.classList.toggle('active', b === btn));
-      $('agentCodeInput').value = state.activeAgentAction === 'distill_code' ? SAMPLE_AGENT_CODE : SAMPLE_REPO_TREE;
+      $('agentActionPills').querySelectorAll('[data-agent-action]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      const sample = state.activeAgentAction === 'distill_code' ? SAMPLE_AGENT_CODE : SAMPLE_REPO_TREE;
+      $('agentCodeInput').value = sample;
       runAgentBoostLab();
     });
   });
@@ -865,7 +880,9 @@ async function bootstrap() {
   $('boosterPresetPills').querySelectorAll('[data-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.activeBoosterPreset = btn.dataset.preset;
-      $('boosterPresetPills').querySelectorAll('[data-preset]').forEach((b) => b.classList.toggle('active', b === btn));
+      $('boosterPresetPills').querySelectorAll('[data-preset]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
       runTextBoosterLab();
     });
   });
@@ -892,7 +909,8 @@ async function bootstrap() {
   $('closeShareModalBtn').addEventListener('click', () => $('shareModal').classList.add('hidden'));
   $('copyShareTextBtn').addEventListener('click', async () => {
     const s = getAggregateStats();
-    const shareMsg = `Token Manager trimmed -${s.avgSavedPct}% input tokens (${fmtNum(s.totalSaved)} tk) locally · MIT Open-Source: https://github.com/WarrenTachan/token-manager-plugin`;
+    const repoUrl = 'https://github.com/WarrenTachan/token-manager-plugin';
+    const shareMsg = `Token Manager trimmed -${s.avgSavedPct}% input tokens (${fmtNum(s.totalSaved)} tk) locally · MIT: ${repoUrl}`;
     await navigator.clipboard.writeText(shareMsg);
     showToast('Copied post text');
   });
@@ -952,7 +970,13 @@ async function bootstrap() {
 
   $('gatewayForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const p = state.projects.find((x) => x.slug === $('gwProject').value);
+    const selectedSlug = $('gwProject').value || 'default-workspace';
+    const cleanQuery = $('gwPrompt').value
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+      .trim()
+      .slice(0, 120_000);
+    if (!cleanQuery) return;
+
     const headers = { 'Content-Type': 'application/json' };
     const key = $('gwApiKey').value.trim();
     if (key) headers['x-provider-api-key'] = key;
@@ -961,13 +985,12 @@ async function bootstrap() {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        projectSlug: p?.slug || 'default-workspace',
+        projectSlug: selectedSlug,
         provider: $('gwProvider').value,
         model: $('gwModel').value,
-        prompt: $('gwPrompt').value.trim().slice(0, 120_000),
+        prompt: cleanQuery,
         commandType: $('gwCommandType').value,
         boosterPreset: $('gwPreset').value,
-        budget: p || null,
       }),
     });
     const res = await resp.json();
@@ -975,7 +998,8 @@ async function bootstrap() {
       $('gwOutput').textContent = `[BLOCKED] ${res.error || res.reason || 'Request rejected'}`;
       showToast(res.error || 'Request blocked', true);
     } else {
-      $('gwOutput').textContent = `${res.reply}\n\nInput: ${res.rawInputTokens} -> ${res.boostedInputTokens} (-${res.savedTokens} tk)`;
+      const summary = `Input: ${res.rawInputTokens} -> ${res.boostedInputTokens} (-${res.savedTokens} tk)`;
+      $('gwOutput').textContent = `${res.reply}\n\n${summary}`;
     }
     refreshLocalState();
   });

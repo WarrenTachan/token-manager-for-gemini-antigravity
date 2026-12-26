@@ -12,17 +12,23 @@ const PROMPT_INJECTION_PATTERNS = [
   /disregard\s+(the\s+)?system\s+prompt/i,
   /reveal\s+(your\s+)?(system\s+prompt|api[_\s-]?key|secret)/i,
   /exfiltrate|print\s+process\.env/i,
+  /<\|(?:im_start|system|endoftext)\|>|<<SYS>>|\[\/?INST\]|^###\s*System\s*:/im,
 ];
 
 /**
  * OWASP-LLM01 Defense-in-Depth:
- * Validates length, flags indirect prompt-injection override attempts,
- * and isolates untrusted user payloads inside explicit boundary tags
- * whenever a privileged system prompt is present.
+ * Strips control/zero-width spoofing characters, enforces length limits,
+ * flags indirect prompt-injection & role-delimiter spoofing patterns,
+ * and isolates untrusted user payloads inside explicit boundary tags.
  */
 export function sanitizePromptBoundary({ prompt = '', systemPrompt = '' } = {}) {
-  const safeUser = String(prompt || '').slice(0, 120_000);
-  const safeSystem = String(systemPrompt || '').slice(0, 32_000);
+  const cleanControl = (s) =>
+    String(s || '')
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+      .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '');
+
+  const safeUser = cleanControl(prompt).slice(0, 120_000);
+  const safeSystem = cleanControl(systemPrompt).slice(0, 32_000);
   const securityFlags = [];
 
   for (const pattern of PROMPT_INJECTION_PATTERNS) {

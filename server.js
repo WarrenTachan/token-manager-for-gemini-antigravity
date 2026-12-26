@@ -259,6 +259,15 @@ app.post('/api/budget/evaluate', (req, res) => {
   }
 });
 
+// Immutable server-owned system profiles (prevents untrusted systemPrompt injection)
+const SYSTEM_PROFILES = Object.freeze({
+  chat: 'You are a concise, accurate AI engineering assistant.',
+  code_explore: 'Analyze code structure and return concise, exact technical findings.',
+  agent_handoff: 'Process compact @A2A/1 handoff payloads and reply with minimal delta specs.',
+  tool_output: 'Diagnose distilled build or runtime logs and identify root causes concisely.',
+  completion: 'Provide concise, verified code completions without conversational filler.',
+});
+
 app.post('/api/gateway/chat', async (req, res) => {
   try {
     const body = req.body || {};
@@ -266,20 +275,23 @@ app.post('/api/gateway/chat', async (req, res) => {
     const provider = ALLOWED_PROVIDERS.has(body.provider) ? body.provider : 'gemini';
     const model = body.model ? String(body.model).slice(0, 80) : null;
     const rawUserInput = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 120_000) : '';
-    const rawSystemText = typeof body.systemPrompt === 'string' ? body.systemPrompt.trim().slice(0, 32_000) : '';
     const boosterPreset = ALLOWED_PRESETS.has(body.boosterPreset) ? body.boosterPreset : 'turbo';
     const contentType = typeof body.contentType === 'string' ? body.contentType : 'auto';
-    const commandType = typeof body.commandType === 'string' ? body.commandType : 'chat';
-    const budget = body.budget && typeof body.budget === 'object' ? body.budget : null;
+    const commandType = Object.hasOwn(SYSTEM_PROFILES, body.commandType) ? body.commandType : 'chat';
+    const serverSystemInstruction = SYSTEM_PROFILES[commandType];
+
+    // Load authoritative budget from local server store (never trust client-submitted budget caps)
+    const currentState = loadLocalState();
+    const serverBudget = currentState.projects?.[projectSlug] || null;
 
     if (!rawUserInput) {
       return res.status(400).json({ error: 'Prompt is required.' });
     }
 
-    // OWASP-LLM01 guard: reject indirect prompt-injection override attempts before dispatch
+    // OWASP-LLM01 guard: reject indirect prompt-injection & role-spoofing attempts before dispatch
     const boundary = sanitizePromptBoundary({
       prompt: rawUserInput,
-      systemPrompt: rawSystemText,
+      systemPrompt: serverSystemInstruction,
     });
     if (boundary.securityFlags.length > 0) {
       return res.status(400).json({
@@ -293,11 +305,11 @@ app.post('/api/gateway/chat', async (req, res) => {
       provider,
       model,
       prompt: boundary.safeUser,
-      systemPrompt: rawSystemText,
+      systemPrompt: serverSystemInstruction,
       apiKey,
       boosterPreset,
       contentType,
-      budget,
+      budget: serverBudget,
       simulateIfNoKey: true,
     });
 
