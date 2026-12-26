@@ -105,6 +105,11 @@
                 <stop offset="50%" stop-color="#f43f5e" />
                 <stop offset="100%" stop-color="#e11d48" />
               </linearGradient>
+              <linearGradient id="arcGradLoad" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#38bdf8" />
+                <stop offset="55%" stop-color="#f59e0b" />
+                <stop offset="100%" stop-color="#f97316" />
+              </linearGradient>
               <filter id="glowArc" x="-20%" y="-20%" width="140%" height="140%">
                 <feGaussianBlur stdDeviation="4" result="blur" />
                 <feMerge>
@@ -133,9 +138,9 @@
 
             <path id="gaugeArc" class="gauge-arc" d="M 38 132 A 102 102 0 0 1 242 132"
               fill="none" stroke="url(#arcGradAgent)" stroke-width="14" stroke-linecap="round"
-              stroke-dasharray="320.44" stroke-dashoffset="320.44" filter="url(#glowArc)" />
+              stroke-dasharray="320.44" stroke-dashoffset="320.44" stroke-opacity="0" filter="url(#glowArc)" />
 
-            <g id="gaugeNeedle" class="gauge-needle" style="transform: rotate(-90deg);">
+            <g id="gaugeNeedle" class="gauge-needle" transform="rotate(-90 140 132)">
               <line x1="140" y1="132" x2="140" y2="50" stroke="rgba(241,245,249,0.28)" stroke-width="2.5" stroke-linecap="round" />
               <circle id="needleTip" cx="140" cy="50" r="4.5" fill="#10b981" />
             </g>

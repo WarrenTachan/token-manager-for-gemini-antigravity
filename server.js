@@ -89,7 +89,7 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, edition: 'free-local-first', version: '1.1.6' });
+  res.json({ ok: true, edition: 'free-local-first', version: '1.1.7' });
 });
 
 app.get('/api/providers', (_req, res) => {

@@ -260,9 +260,9 @@ const state = {
   latencyBeforeMs: 0,
   latencyAfterMs: 0,
   latencyMode: 'idle',
-  connectedProvider: 'gemini',
-  connectedModel: 'gemini-2.5-flash',
-  connectedModelName: 'Gemini 2.5 Flash',
+  connectedProvider: 'antigravity',
+  connectedModel: 'antigravity-agent',
+  connectedModelName: 'Antigravity',
   isConnected: true,
   hasActiveWorkload: false,
   syncSource: 'antigravity',
@@ -271,6 +271,8 @@ const state = {
   sessionStack: [],
   serverStack: [],
   displayPct: 0,
+  targetPct: 0,
+  gaugeMode: 'idle',
   animFrame: null,
   providersCatalog: {},
   projects: [...DEMO_PROJECTS],
@@ -369,22 +371,65 @@ function fmtPct(val) {
   return Number.isInteger(num) ? `-${num}%` : `-${num.toFixed(1)}%`;
 }
 
-function renderGauge(pctVal) {
+function fmtLoadPct(val) {
+  const num = Number(val || 0);
+  if (num <= 0) return '0%';
+  return Number.isInteger(num) ? `${num}%` : `${num.toFixed(1)}%`;
+}
+
+function getGaugeTarget() {
+  const isRed = state.liveTokens > RED_THRESHOLD;
+  const exactPct = getExactReductionPct();
+  if (isRed) {
+    return {
+      mode: 'red',
+      pct: Math.min(100, Number(((state.liveTokens / 20000) * 100).toFixed(1))),
+    };
+  }
+  if (state.rawRequestTokens > 0 && exactPct > 0) {
+    return { mode: 'reduction', pct: exactPct };
+  }
+  if (state.liveTokens > 0) {
+    const loadPct = Math.min(100, Math.max(0.1, Number(((state.liveTokens / RED_THRESHOLD) * 100).toFixed(1))));
+    return { mode: 'load', pct: loadPct };
+  }
+  return { mode: 'idle', pct: 0 };
+}
+
+function renderGauge(pctVal, mode = state.gaugeMode) {
   const clamped = Math.max(0, Math.min(100, Number(pctVal || 0)));
   const offset = ARC_LEN * (1 - clamped / 100);
   const angle = -90 + (clamped / 100) * 180;
-  $('gaugeArc').style.strokeDashoffset = offset.toFixed(2);
-  $('gaugeNeedle').style.transform = `rotate(${angle.toFixed(1)}deg)`;
+  const arcEl = $('gaugeArc');
+  arcEl.style.strokeDashoffset = offset.toFixed(2);
+  arcEl.style.strokeOpacity = clamped <= 0.01 ? '0' : '1';
+  $('gaugeNeedle').setAttribute('transform', `rotate(${angle.toFixed(1)} 140 132)`);
 
-  const isRed = state.liveTokens > RED_THRESHOLD;
   const exactDisplay = Number(clamped.toFixed(1));
-  $('gaugePct').textContent = isRed
-    ? `${(state.liveTokens / 1000).toFixed(1)}K`
-    : fmtPct(exactDisplay);
-  $('ghostPct').textContent = isRed ? 'RED ALERT' : fmtPct(exactDisplay);
+  let text = '0%';
+  if (mode === 'red') {
+    text = `${(state.liveTokens / 1000).toFixed(1)}K`;
+  } else if (mode === 'reduction') {
+    text = fmtPct(exactDisplay);
+  } else if (mode === 'load') {
+    text = fmtLoadPct(exactDisplay);
+  } else {
+    text = exactDisplay <= 0 ? '0%' : fmtLoadPct(exactDisplay);
+  }
+  $('gaugePct').textContent = text;
+  $('ghostPct').textContent = mode === 'red' ? 'RED ALERT' : text;
 }
 
-function animateGaugeTo(targetPct) {
+function animateGaugeTo(targetPct, gaugeMode) {
+  const nextPct = Math.max(0, Math.min(100, Number(targetPct || 0)));
+  const sameTarget = Math.abs(nextPct - state.targetPct) < 0.05 && gaugeMode === state.gaugeMode;
+  if (sameTarget) {
+    renderGauge(state.displayPct, gaugeMode);
+    return;
+  }
+
+  state.targetPct = nextPct;
+  state.gaugeMode = gaugeMode;
   if (state.animFrame) cancelAnimationFrame(state.animFrame);
   const startVal = state.displayPct;
   const startTime = performance.now();
@@ -392,13 +437,14 @@ function animateGaugeTo(targetPct) {
   function tick(now) {
     const t = Math.min(1, (now - startTime) / 420);
     const eased = 1 - Math.pow(1 - t, 3);
-    state.displayPct = startVal + (targetPct - startVal) * eased;
-    renderGauge(state.displayPct);
+    state.displayPct = startVal + (nextPct - startVal) * eased;
+    renderGauge(state.displayPct, state.gaugeMode);
     if (t < 1) {
       state.animFrame = requestAnimationFrame(tick);
     } else {
-      state.displayPct = targetPct;
-      renderGauge(state.displayPct);
+      state.displayPct = nextPct;
+      renderGauge(state.displayPct, state.gaugeMode);
+      state.animFrame = null;
     }
   }
   state.animFrame = requestAnimationFrame(tick);
@@ -521,21 +567,25 @@ function syncCockpitUI() {
   $('topLogoWrap').style.boxShadow = isOn ? `0 0 18px ${accent}55` : 'none';
   $('topLogoWrap').style.borderColor = isOn ? accent : '';
 
+  const gaugeTarget = getGaugeTarget();
+  const isLoadMode = gaugeTarget.mode === 'load';
   const arcGrad = isRed
     ? 'url(#arcGradRed)'
-    : state.modes.media && !state.modes.text && !state.modes.agent
-      ? 'url(#arcGradMedia)'
-      : 'url(#arcGradAgent)';
+    : isLoadMode
+      ? 'url(#arcGradLoad)'
+      : state.modes.media && !state.modes.text && !state.modes.agent
+        ? 'url(#arcGradMedia)'
+        : 'url(#arcGradAgent)';
   $('gaugeArc').setAttribute('stroke', arcGrad);
-  $('needleTip').setAttribute('fill', accent);
-  $('gaugePct').setAttribute('fill', isRed ? '#f43f5e' : '#f1f5f9');
+  $('needleTip').setAttribute('fill', isRed ? '#f43f5e' : isLoadMode ? '#f59e0b' : accent);
+  $('gaugePct').setAttribute('fill', isRed ? '#f43f5e' : isLoadMode ? '#fbbf24' : '#f1f5f9');
 
   if (isRed) {
     $('gaugeSub').textContent = 'OVER 10,000 TOKENS · ENABLE BOOST MODES';
-  } else if (state.rawRequestTokens > 0 && exactPct > 0) {
+  } else if (gaugeTarget.mode === 'reduction') {
     $('gaugeSub').textContent = `MEASURED REDUCTION · ${modeSummary.toUpperCase()}`;
-  } else if (state.rawRequestTokens > 0) {
-    $('gaugeSub').textContent = 'UNBOOSTED LOAD · TOGGLE MODES TO CUT TOKENS';
+  } else if (isLoadMode) {
+    $('gaugeSub').textContent = `LIVE LOAD · ${fmtNum(state.liveTokens)} / 10,000 TK${hasModes ? '' : ' · BOOST OFF'}`;
   } else if (hasModes) {
     $('gaugeSub').textContent = `SYNCED (${modeSummary.toUpperCase()}) · IDLE AT 0 TK`;
   } else {
@@ -578,10 +628,7 @@ function syncCockpitUI() {
   syncLatencyBarUI();
   syncSessionSavedUI();
 
-  const targetAngle = isRed
-    ? Math.min(100, (state.liveTokens / 20000) * 100)
-    : exactPct;
-  animateGaugeTo(targetAngle);
+  animateGaugeTo(gaugeTarget.pct, gaugeTarget.mode);
 }
 
 let telemetryInitialized = false;
