@@ -498,16 +498,47 @@ function syncSessionSavedUI() {
   $('shareCardDetail').textContent =
     `${fmtNum(syncedSavedTokens)} tokens (${fmtUsd(syncedSavedCost)} saved) across active Boost modes`;
 
-  // Update Console Telemetry & Savings KPI Strip
+  // Update Console Telemetry & Savings Circular Dials
   if ($('consoleKpiUsed')) {
-    $('consoleKpiUsed').textContent = fmtNum(ts.totalUsedTokens || 0);
-    $('consoleKpiCmds').textContent = `${fmtNum(ts.totalCommands || 0)} requests tracked`;
-    $('consoleKpiSaved').textContent = fmtNum(syncedSavedTokens);
-    replaceContent($('consoleKpiSavedPct'), 'Average ', h('strong', {}, `${ts.avgSavedPct || 0}%`), ' reduction');
-    $('consoleKpiCost').textContent = fmtUsd(ts.totalCostUsd || 0);
-    replaceContent($('consoleKpiCostSaved'), 'Saved ', h('strong', {}, fmtUsd(syncedSavedCost)));
-    $('consoleKpiCache').textContent = `${ts.cacheRatePct || 0}%`;
-    $('consoleKpiSpeedup').textContent = `${fmtCompact(ts.totalCacheTokens || 0)} cached tokens`;
+    const RING_CIRC = 226.19;
+    const setRing = (id, pctVal) => {
+      const el = $(id);
+      if (!el) return;
+      const clamped = Math.max(0, Math.min(100, Number(pctVal || 0)));
+      el.style.strokeDashoffset = (RING_CIRC * (1 - clamped / 100)).toFixed(2);
+      el.style.strokeOpacity = clamped <= 0.01 ? '0' : '1';
+    };
+
+    const usedTokens = Number(ts.totalUsedTokens || 0);
+    const totalCost = Number(ts.totalCostUsd || 0);
+    const avgSavedPct = Number(ts.avgSavedPct || 0);
+    const cacheRatePct = Number(ts.cacheRatePct || 0);
+    const usedRingPct = usedTokens > 0 ? Math.min(100, Math.max(4, (usedTokens / Math.max(RED_THRESHOLD, usedTokens + syncedSavedTokens)) * 100)) : 0;
+    const spendRingPct =
+      totalCost + syncedSavedCost > 0
+        ? Math.min(100, Math.max(4, (syncedSavedCost / (totalCost + syncedSavedCost)) * 100))
+        : 0;
+    const fmtRingUsd = (n) => {
+      const val = Number(n || 0);
+      if (val <= 0) return '$0.00';
+      return val < 0.01 ? `$${val.toFixed(4)}` : `$${val.toFixed(2)}`;
+    };
+
+    $('consoleKpiUsed').textContent = fmtCompact(usedTokens);
+    $('consoleKpiCmds').textContent = `${fmtNum(ts.totalCommands || 0)} reqs`;
+    setRing('ringUsed', usedRingPct);
+
+    $('consoleKpiSaved').textContent = fmtCompact(syncedSavedTokens);
+    replaceContent($('consoleKpiSavedPct'), 'Avg ', h('strong', {}, `${avgSavedPct}%`));
+    setRing('ringSaved', avgSavedPct);
+
+    $('consoleKpiCost').textContent = fmtRingUsd(totalCost);
+    replaceContent($('consoleKpiCostSaved'), 'Saved ', h('strong', {}, fmtRingUsd(syncedSavedCost)));
+    setRing('ringSpend', spendRingPct);
+
+    $('consoleKpiCache').textContent = `${cacheRatePct}%`;
+    $('consoleKpiSpeedup').textContent = `${fmtCompact(ts.totalCacheTokens || 0)} cached`;
+    setRing('ringCache', cacheRatePct);
   }
 }
 

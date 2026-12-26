@@ -227,32 +227,59 @@
         </div>
       </div>
 
-      <!-- Live Console Telemetry & Savings (Moved from Dashboard) -->
+      <!-- Live Console Telemetry & Savings (Compact Circular Dials Matching Mini Console) -->
       <section class="console-telemetry-section" aria-label="Telemetry and Savings">
         <div class="console-telemetry-head">
           <span class="console-telemetry-title">Telemetry &amp; Savings</span>
-          <span id="consoleTelemetryMeta" class="console-telemetry-sub num-metric">Synced with active Boost modes · Real USD calculation</span>
+          <span id="consoleTelemetryMeta" class="console-telemetry-sub num-metric">Live synced · Real USD</span>
         </div>
-        <div class="kpi-grid">
-          <div class="kpi-card" style="--kpi-accent:var(--cyan);">
-            <div class="kpi-label">Net Tokens Used</div>
-            <div class="kpi-value num-display" id="consoleKpiUsed">0</div>
-            <div class="kpi-meta" id="consoleKpiCmds">0 requests tracked</div>
+        <div class="telemetry-ring-grid">
+          <div class="telemetry-dial" style="--dial-accent:#06b6d4;">
+            <div class="telemetry-ring-wrap">
+              <svg class="telemetry-ring-svg" viewBox="0 0 88 88" aria-hidden="true">
+                <circle class="telemetry-ring-bg" cx="44" cy="44" r="36" />
+                <circle id="ringUsed" class="telemetry-ring-fill" cx="44" cy="44" r="36" stroke="#06b6d4" stroke-dasharray="226.19" stroke-dashoffset="226.19" stroke-opacity="0" transform="rotate(-90 44 44)" />
+              </svg>
+              <div class="telemetry-dial-value num-display" id="consoleKpiUsed">0</div>
+            </div>
+            <div class="telemetry-dial-label">Tokens Used</div>
+            <div class="telemetry-dial-meta num-metric" id="consoleKpiCmds">0 reqs</div>
           </div>
-          <div class="kpi-card" style="--kpi-accent:var(--emerald);">
-            <div class="kpi-label">Tokens Saved by Booster</div>
-            <div class="kpi-value num-display" id="consoleKpiSaved" style="color:var(--emerald);">0</div>
-            <div class="kpi-meta" id="consoleKpiSavedPct">Average <strong>0%</strong> reduction</div>
+
+          <div class="telemetry-dial" style="--dial-accent:#10b981;">
+            <div class="telemetry-ring-wrap">
+              <svg class="telemetry-ring-svg" viewBox="0 0 88 88" aria-hidden="true">
+                <circle class="telemetry-ring-bg" cx="44" cy="44" r="36" />
+                <circle id="ringSaved" class="telemetry-ring-fill" cx="44" cy="44" r="36" stroke="#10b981" stroke-dasharray="226.19" stroke-dashoffset="226.19" stroke-opacity="0" transform="rotate(-90 44 44)" />
+              </svg>
+              <div class="telemetry-dial-value num-display" id="consoleKpiSaved" style="color:var(--emerald);">0</div>
+            </div>
+            <div class="telemetry-dial-label">Saved</div>
+            <div class="telemetry-dial-meta num-metric" id="consoleKpiSavedPct">Avg <strong>0%</strong></div>
           </div>
-          <div class="kpi-card" style="--kpi-accent:var(--indigo);">
-            <div class="kpi-label">Net Spend / Saved</div>
-            <div class="kpi-value num-display" id="consoleKpiCost">$0.00</div>
-            <div class="kpi-meta" id="consoleKpiCostSaved">Saved <strong>$0.00</strong></div>
+
+          <div class="telemetry-dial" style="--dial-accent:#6366f1;">
+            <div class="telemetry-ring-wrap">
+              <svg class="telemetry-ring-svg" viewBox="0 0 88 88" aria-hidden="true">
+                <circle class="telemetry-ring-bg" cx="44" cy="44" r="36" />
+                <circle id="ringSpend" class="telemetry-ring-fill" cx="44" cy="44" r="36" stroke="#6366f1" stroke-dasharray="226.19" stroke-dashoffset="226.19" stroke-opacity="0" transform="rotate(-90 44 44)" />
+              </svg>
+              <div class="telemetry-dial-value num-display" id="consoleKpiCost">$0.00</div>
+            </div>
+            <div class="telemetry-dial-label">Net Spend</div>
+            <div class="telemetry-dial-meta num-metric" id="consoleKpiCostSaved">Saved <strong>$0.00</strong></div>
           </div>
-          <div class="kpi-card" style="--kpi-accent:var(--amber);">
-            <div class="kpi-label">KV-Cache Hit &amp; Speedup</div>
-            <div class="kpi-value num-display" id="consoleKpiCache">0%</div>
-            <div class="kpi-meta" id="consoleKpiSpeedup">Faster prefill TTFT</div>
+
+          <div class="telemetry-dial" style="--dial-accent:#f59e0b;">
+            <div class="telemetry-ring-wrap">
+              <svg class="telemetry-ring-svg" viewBox="0 0 88 88" aria-hidden="true">
+                <circle class="telemetry-ring-bg" cx="44" cy="44" r="36" />
+                <circle id="ringCache" class="telemetry-ring-fill" cx="44" cy="44" r="36" stroke="#f59e0b" stroke-dasharray="226.19" stroke-dashoffset="226.19" stroke-opacity="0" transform="rotate(-90 44 44)" />
+              </svg>
+              <div class="telemetry-dial-value num-display" id="consoleKpiCache">0%</div>
+            </div>
+            <div class="telemetry-dial-label">KV-Cache</div>
+            <div class="telemetry-dial-meta num-metric" id="consoleKpiSpeedup">0 cached</div>
           </div>
         </div>
       </section>
