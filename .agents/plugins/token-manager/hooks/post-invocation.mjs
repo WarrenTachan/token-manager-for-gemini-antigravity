@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { appendLocalUsage, loadLocalState, ensureProject, slugifyProject } from '../../../../src/core/local-store.mjs';
 import { estimateTokens, calculateCost } from '../../../../src/core/tokenizer.mjs';
 import { runTokenBooster } from '../../../../src/core/booster.mjs';
+import { syncAgent } from './_sync.mjs';
 
 function readStdin() {
   try {
@@ -64,29 +65,13 @@ if (userText && Number(payload.invocationNum || 0) === 0) {
     status: boost.savedTokens > 0 ? 'boosted' : 'completed',
   });
 
-  const syncUrl = String(process.env.TOKEN_MANAGER_SYNC_URL || state.liveSession?.syncUrl || '').trim();
-  if (syncUrl && /^https?:\/\//i.test(syncUrl)) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1800);
-      await fetch(`${syncUrl.replace(/\/$/, '')}/api/telemetry/agents`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          agentId: `antigravity-${String(payload.conversationId || 'session').slice(-8)}`,
-          title: userText.replace(/\s+/g, ' ').slice(0, 64) || 'Antigravity Agent Turn',
-          prompt: userText.slice(0, 20_000),
-          status: 'running',
-          provider: 'antigravity',
-          model: 'antigravity-agent',
-        }),
-      });
-      clearTimeout(timer);
-    } catch {
-      // Fail open so hook never delays or blocks Antigravity
-    }
-  }
 }
+
+// Heartbeat after every model invocation (keeps the agent live in the console; counts any model output once)
+await syncAgent(payload, {
+  hook: 'post-invocation',
+  title: userText || 'Antigravity Agent Turn',
+  activityText: String(payload.lastModelOutput || payload.modelOutput || payload.output || ''),
+});
 
 process.stdout.write(JSON.stringify({ injectSteps: [], terminationBehavior: '' }));

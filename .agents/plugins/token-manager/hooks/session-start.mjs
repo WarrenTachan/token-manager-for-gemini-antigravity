@@ -5,6 +5,7 @@
  */
 import fs from 'node:fs';
 import { loadLocalState, saveLocalState, ensureProject, slugifyProject } from '../../../../src/core/local-store.mjs';
+import { syncAgent } from './_sync.mjs';
 
 function readStdin() {
   try {
@@ -22,6 +23,8 @@ const state = loadLocalState();
 const project = ensureProject(state, slug, { name: slug });
 state.activeProjectSlug = slug;
 saveLocalState(state);
+
+await syncAgent(payload, { hook: 'session-start', title: 'Antigravity session started' });
 
 const pct = project.tokenBudget > 0
   ? ((project.usedTokens / project.tokenBudget) * 100).toFixed(1)

@@ -27,8 +27,12 @@ import {
   sanitizePromptBoundary,
   validateUntrustedGatewayInput,
 } from '../src/core/providers.mjs';
-import { evaluateWorkloadWithModes } from '../src/core/live-telemetry.mjs';
-import { updateLocalState } from '../src/core/local-store.mjs';
+import {
+  buildLiveTelemetryPayload,
+  evaluateWorkloadWithModes,
+  upsertAgentSession,
+} from '../src/core/live-telemetry.mjs';
+import { createDefaultState, updateLocalState } from '../src/core/local-store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -263,5 +267,56 @@ const txResult = updateLocalState((st) => {
 assert.equal(txResult, 4321);
 console.log('   OK (OWASP-LLM01/LLM02 boundary, redaction, no-tool mode & atomic lockfile passed!)');
 
+console.log('7. Testing Antigravity Live Heartbeat, Incremental Deltas, Stop Cleanup & TTL Expiry...');
+const hbState = createDefaultState();
+const startRes = upsertAgentSession(hbState, {
+  agentId: 'antigravity-test1',
+  title: 'Analyze server routes',
+  prompt: 'Please analyze server.js and optimize all endpoints carefully with detailed explanation.',
+  provider: 'antigravity',
+  model: 'antigravity-agent',
+  heartbeat: false,
+});
+assert.equal(startRes.telemetry.activeAgents, 1);
+assert.equal(startRes.telemetry.connectedModelName, 'Antigravity');
+assert.ok(startRes.telemetry.liveTokens > 0);
+assert.equal(startRes.telemetry.telemetrySummary.totalCommands, 1);
+const initialStackLen = hbState.liveSession.requestStack.length;
+const initialSaved = startRes.telemetry.telemetrySummary.totalSavedTokens;
+
+const beatRes = upsertAgentSession(hbState, {
+  agentId: 'antigravity-test1',
+  title: 'Running view_file',
+  activityText: 'Reading server.js lines 1-200 and checking telemetry payload aggregation plus budget guardrails.',
+  provider: 'antigravity',
+  model: 'antigravity-agent',
+  heartbeat: true,
+});
+assert.equal(beatRes.telemetry.activeAgents, 1);
+assert.equal(hbState.liveSession.requestStack.length, initialStackLen, 'Heartbeat must update in-place without duplicate stack rows');
+assert.equal(beatRes.telemetry.telemetrySummary.totalCommands, 1, 'Heartbeat must not double-count command count');
+assert.ok(beatRes.telemetry.liveTokens >= startRes.telemetry.liveTokens);
+assert.ok(beatRes.telemetry.telemetrySummary.totalSavedTokens >= initialSaved);
+
+// Simulate TTL expiry (>120s idle) and verify GET payload drops to 0 without stuck agents
+hbState.liveSession.agentSessions['antigravity-test1'].updatedAtMs = Date.now() - 130_000;
+const expiredPayload = buildLiveTelemetryPayload(hbState);
+assert.equal(expiredPayload.activeAgents, 0);
+assert.equal(expiredPayload.liveTokens, 0);
+
+// Refresh and then send explicit stop/completed cleanup
+hbState.liveSession.agentSessions['antigravity-test1'].updatedAtMs = Date.now();
+const stopRes = upsertAgentSession(hbState, {
+  agentId: 'antigravity-test1',
+  status: 'completed',
+  provider: 'antigravity',
+  model: 'antigravity-agent',
+});
+assert.equal(stopRes.telemetry.activeAgents, 0);
+assert.equal(stopRes.telemetry.liveTokens, 0);
+assert.equal(stopRes.telemetry.telemetrySummary.totalCommands, 1, 'Cumulative stats must persist after stop');
+console.log('   OK (Heartbeat in-place updates, delta accounting, TTL expiry & stop cleanup passed!)');
+
 console.log('\nALL TOKEN MANAGER TESTS PASSED!');
+
 

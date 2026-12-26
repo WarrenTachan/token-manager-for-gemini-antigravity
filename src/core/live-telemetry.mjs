@@ -221,9 +221,38 @@ export function buildLiveTelemetryPayload(state) {
     agent: Boolean(live.agentBoostEnabled),
   };
   const activeModes = buildActiveModesList(modes);
-  const liveTokens = Math.max(0, Math.round(Number(live.liveTokens || 0)));
-  const rawRequestTokens = Math.max(0, Math.round(Number(live.rawRequestTokens || 0)));
-  const activeAgents = Math.max(0, Math.round(Number(live.activeAgents || 0)));
+
+  // Check if tracked agent sessions have all expired (>120s idle) so GET /api/telemetry/live never stays stuck
+  const nowMs = Date.now();
+  const hasSessionMap = live.agentSessions && typeof live.agentSessions === 'object' && Object.keys(live.agentSessions).length > 0;
+  let freshSessions = null;
+  if (hasSessionMap) {
+    freshSessions = Object.values(live.agentSessions).filter(
+      (sess) => sess?.updatedAtMs && nowMs - sess.updatedAtMs <= 120_000
+    );
+  }
+
+  let liveTokens = Math.max(0, Math.round(Number(live.liveTokens || 0)));
+  let rawRequestTokens = Math.max(0, Math.round(Number(live.rawRequestTokens || 0)));
+  let activeAgents = Math.max(0, Math.round(Number(live.activeAgents || 0)));
+  let latencyBeforeMs = Math.max(0, Math.round(Number(live.latencyBeforeMs || 0)));
+  let latencyAfterMs = Math.max(0, Math.round(Number(live.latencyAfterMs || 0)));
+
+  if (freshSessions !== null) {
+    activeAgents = freshSessions.length;
+    if (freshSessions.length > 0) {
+      rawRequestTokens = freshSessions.reduce((s, a) => s + Number(a.rawTokens || 0), 0);
+      liveTokens = freshSessions.reduce((s, a) => s + Number(a.boostedTokens || 0), 0);
+      latencyBeforeMs = Math.round(freshSessions.reduce((s, a) => s + Number(a.latencyBeforeMs || 0), 0) / freshSessions.length);
+      latencyAfterMs = Math.round(freshSessions.reduce((s, a) => s + Number(a.latencyAfterMs || 0), 0) / freshSessions.length);
+    } else {
+      rawRequestTokens = 0;
+      liveTokens = 0;
+      latencyBeforeMs = 0;
+      latencyAfterMs = 0;
+    }
+  }
+
   const exactReductionPct =
     rawRequestTokens > 0
       ? Number(((Math.max(0, rawRequestTokens - liveTokens) / rawRequestTokens) * 100).toFixed(1))
@@ -246,9 +275,6 @@ export function buildLiveTelemetryPayload(state) {
       }
     : getModelSpec(providerId, modelId);
   const { provider, model } = resolvedSpec;
-
-  const latencyBeforeMs = Math.max(0, Math.round(Number(live.latencyBeforeMs || 0)));
-  const latencyAfterMs = Math.max(0, Math.round(Number(live.latencyAfterMs || 0)));
 
   const totalUsedTokens = Math.max(0, Math.round(Number(live.cumulativeUsedTokens || 0)));
   const totalSavedTokens = Math.max(0, Math.round(Number(live.cumulativeSavedTokens || 0)));
@@ -301,6 +327,8 @@ export function upsertAgentSession(state, {
   agentId,
   title = 'AI Agent Worker',
   prompt = '',
+  activityText = '',
+  heartbeat = false,
   mediaType = 'none',
   codeSnippet = '',
   status = 'running',
@@ -319,6 +347,12 @@ export function upsertAgentSession(state, {
     }
   }
 
+  if (provider) live.connectedProvider = provider;
+  if (model) live.connectedModel = model;
+  if (provider === 'antigravity' || model === 'antigravity-agent') {
+    live.syncSource = 'antigravity';
+  }
+
   const cleanId = String(agentId || `agent_${nowMs}`).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 48);
   const modes = {
     text: Boolean(live.textBoostEnabled),
@@ -332,58 +366,129 @@ export function upsertAgentSession(state, {
   if (status === 'completed' || status === 'stopped') {
     delete live.agentSessions[cleanId];
   } else {
-    evalRes = evaluateWorkloadWithModes({
-      prompt,
-      mediaType,
-      codeSnippet,
-      provider: provider || live.connectedProvider || 'gemini',
-      model: model || live.connectedModel || null,
-      modes,
-    });
-    live.agentSessions[cleanId] = {
-      agentId: cleanId,
-      title: String(title).slice(0, 72),
-      prompt,
-      mediaType,
-      codeSnippet,
-      rawTokens: evalRes.rawTokens,
-      boostedTokens: evalRes.boostedTokens,
-      savedTokens: evalRes.savedTokens,
-      savedCostUsd: evalRes.savedCostUsd,
-      latencyBeforeMs: evalRes.latencyBeforeMs,
-      latencyAfterMs: evalRes.latencyAfterMs,
-      provider: evalRes.provider,
-      model: evalRes.model,
-      updatedAtMs: nowMs,
-    };
+    const existing = live.agentSessions[cleanId];
+    const cleanActivity = String(activityText || '').trim();
+    const cleanPrompt = String(prompt || '').trim();
 
-    stackEntry = {
-      id: `stk_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
-      title: `[${cleanId}] ${String(title).slice(0, 56)}`,
-      provider: evalRes.provider,
-      model: evalRes.model,
-      activeModes: evalRes.activeModes,
-      rawTokens: evalRes.rawTokens,
-      boostedTokens: evalRes.boostedTokens,
-      savedTokens: evalRes.savedTokens,
-      reductionPct: evalRes.reductionPct,
-      savedCostUsd: evalRes.savedCostUsd,
-      latencyBeforeMs: evalRes.latencyBeforeMs,
-      latencyAfterMs: evalRes.latencyAfterMs,
-      latencyMode: 'estimated',
-      createdAt: nowIso,
-    };
-    live.requestStack = Array.isArray(live.requestStack) ? live.requestStack : [];
-    live.requestStack.unshift(stackEntry);
-    if (live.requestStack.length > 50) live.requestStack.length = 50;
+    if (heartbeat && existing) {
+      existing.updatedAtMs = nowMs;
+      if (title) existing.title = String(title).slice(0, 72);
 
-    // Accumulate real synced telemetry totals from active mode savings
-    live.cumulativeUsedTokens = Number(live.cumulativeUsedTokens || 0) + evalRes.boostedTokens;
-    live.cumulativeSavedTokens = Number(live.cumulativeSavedTokens || 0) + evalRes.savedTokens;
-    live.cumulativeCostUsd = Number((Number(live.cumulativeCostUsd || 0) + evalRes.costUsd).toFixed(6));
-    live.cumulativeSavedCostUsd = Number((Number(live.cumulativeSavedCostUsd || 0) + evalRes.savedCostUsd).toFixed(6));
-    live.cumulativeCacheTokens = Number(live.cumulativeCacheTokens || 0) + (modes.text ? Math.round(evalRes.boostedTokens * 0.35) : 0);
-    live.cumulativeCommands = Number(live.cumulativeCommands || 0) + 1;
+      const deltaChunk = cleanActivity || cleanPrompt;
+      if (deltaChunk) {
+        const prevBoosted = Number(existing.boostedTokens || 0);
+        const prevSaved = Number(existing.savedTokens || 0);
+        const prevCostUsd = Number(existing.costUsd || 0);
+        const prevSavedCostUsd = Number(existing.savedCostUsd || 0);
+
+        const combinedPrompt = `${existing.prompt || ''}\n${deltaChunk}`.trim().slice(-40_000);
+        evalRes = evaluateWorkloadWithModes({
+          prompt: combinedPrompt,
+          mediaType: existing.mediaType || mediaType,
+          codeSnippet: existing.codeSnippet || codeSnippet,
+          provider: provider || existing.provider || live.connectedProvider || 'antigravity',
+          model: model || existing.model || live.connectedModel || null,
+          modes,
+        });
+
+        existing.prompt = combinedPrompt;
+        existing.rawTokens = evalRes.rawTokens;
+        existing.boostedTokens = evalRes.boostedTokens;
+        existing.savedTokens = evalRes.savedTokens;
+        existing.costUsd = evalRes.costUsd;
+        existing.savedCostUsd = evalRes.savedCostUsd;
+        existing.latencyBeforeMs = evalRes.latencyBeforeMs;
+        existing.latencyAfterMs = evalRes.latencyAfterMs;
+
+        const dBoosted = Math.max(0, evalRes.boostedTokens - prevBoosted);
+        const dSaved = Math.max(0, evalRes.savedTokens - prevSaved);
+        const dCost = Math.max(0, Number((evalRes.costUsd - prevCostUsd).toFixed(6)));
+        const dSavedCost = Math.max(0, Number((evalRes.savedCostUsd - prevSavedCostUsd).toFixed(6)));
+
+        live.cumulativeUsedTokens = Number(live.cumulativeUsedTokens || 0) + dBoosted;
+        live.cumulativeSavedTokens = Number(live.cumulativeSavedTokens || 0) + dSaved;
+        live.cumulativeCostUsd = Number((Number(live.cumulativeCostUsd || 0) + dCost).toFixed(6));
+        live.cumulativeSavedCostUsd = Number((Number(live.cumulativeSavedCostUsd || 0) + dSavedCost).toFixed(6));
+        live.cumulativeCacheTokens = Number(live.cumulativeCacheTokens || 0) + (modes.text ? Math.round(dBoosted * 0.35) : 0);
+
+        if (existing.stackId && Array.isArray(live.requestStack)) {
+          const idx = live.requestStack.findIndex((item) => item?.id === existing.stackId);
+          if (idx >= 0) {
+            live.requestStack[idx] = {
+              ...live.requestStack[idx],
+              title: `[${cleanId}] ${existing.title.slice(0, 56)}`,
+              activeModes: evalRes.activeModes,
+              rawTokens: evalRes.rawTokens,
+              boostedTokens: evalRes.boostedTokens,
+              savedTokens: evalRes.savedTokens,
+              reductionPct: evalRes.reductionPct,
+              savedCostUsd: evalRes.savedCostUsd,
+              latencyBeforeMs: evalRes.latencyBeforeMs,
+              latencyAfterMs: evalRes.latencyAfterMs,
+            };
+            stackEntry = live.requestStack[idx];
+          }
+        }
+      }
+    } else {
+      const effectivePrompt = cleanPrompt || cleanActivity || String(title || 'Antigravity Agent Turn');
+      evalRes = evaluateWorkloadWithModes({
+        prompt: effectivePrompt,
+        mediaType,
+        codeSnippet,
+        provider: provider || live.connectedProvider || 'antigravity',
+        model: model || live.connectedModel || null,
+        modes,
+      });
+
+      const stackId = `stk_${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
+      live.agentSessions[cleanId] = {
+        agentId: cleanId,
+        stackId,
+        title: String(title).slice(0, 72),
+        prompt: effectivePrompt,
+        mediaType,
+        codeSnippet,
+        rawTokens: evalRes.rawTokens,
+        boostedTokens: evalRes.boostedTokens,
+        savedTokens: evalRes.savedTokens,
+        costUsd: evalRes.costUsd,
+        savedCostUsd: evalRes.savedCostUsd,
+        latencyBeforeMs: evalRes.latencyBeforeMs,
+        latencyAfterMs: evalRes.latencyAfterMs,
+        provider: evalRes.provider,
+        model: evalRes.model,
+        updatedAtMs: nowMs,
+      };
+
+      stackEntry = {
+        id: stackId,
+        title: `[${cleanId}] ${String(title).slice(0, 56)}`,
+        provider: evalRes.provider,
+        model: evalRes.model,
+        activeModes: evalRes.activeModes,
+        rawTokens: evalRes.rawTokens,
+        boostedTokens: evalRes.boostedTokens,
+        savedTokens: evalRes.savedTokens,
+        reductionPct: evalRes.reductionPct,
+        savedCostUsd: evalRes.savedCostUsd,
+        latencyBeforeMs: evalRes.latencyBeforeMs,
+        latencyAfterMs: evalRes.latencyAfterMs,
+        latencyMode: 'estimated',
+        createdAt: nowIso,
+      };
+      live.requestStack = Array.isArray(live.requestStack) ? live.requestStack : [];
+      live.requestStack.unshift(stackEntry);
+      if (live.requestStack.length > 50) live.requestStack.length = 50;
+
+      // Accumulate real synced telemetry totals from active mode savings
+      live.cumulativeUsedTokens = Number(live.cumulativeUsedTokens || 0) + evalRes.boostedTokens;
+      live.cumulativeSavedTokens = Number(live.cumulativeSavedTokens || 0) + evalRes.savedTokens;
+      live.cumulativeCostUsd = Number((Number(live.cumulativeCostUsd || 0) + evalRes.costUsd).toFixed(6));
+      live.cumulativeSavedCostUsd = Number((Number(live.cumulativeSavedCostUsd || 0) + evalRes.savedCostUsd).toFixed(6));
+      live.cumulativeCacheTokens = Number(live.cumulativeCacheTokens || 0) + (modes.text ? Math.round(evalRes.boostedTokens * 0.35) : 0);
+      live.cumulativeCommands = Number(live.cumulativeCommands || 0) + 1;
+    }
   }
 
   return aggregateAgentSessions(state, evalRes, stackEntry, nowIso);

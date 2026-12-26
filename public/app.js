@@ -585,7 +585,7 @@ function syncCockpitUI() {
 }
 
 let telemetryInitialized = false;
-const seenStackIds = new Set();
+const seenStackMap = new Map();
 
 function applyServerTelemetry(data) {
   if (!data || typeof data !== 'object') return;
@@ -617,15 +617,38 @@ function applyServerTelemetry(data) {
     state.serverStack = data.requestStack;
     if (!telemetryInitialized) {
       for (const item of data.requestStack) {
-        if (item?.id) seenStackIds.add(item.id);
+        if (item?.id) {
+          seenStackMap.set(item.id, {
+            savedTokens: Number(item.savedTokens || 0),
+            savedCostUsd: Number(item.savedCostUsd || 0),
+          });
+        }
       }
       telemetryInitialized = true;
     } else {
       const freshItems = [];
       for (const item of data.requestStack) {
-        if (item?.id && !seenStackIds.has(item.id)) {
-          seenStackIds.add(item.id);
+        if (!item?.id) continue;
+        const curSaved = Number(item.savedTokens || 0);
+        const curCost = Number(item.savedCostUsd || 0);
+        if (!seenStackMap.has(item.id)) {
+          seenStackMap.set(item.id, { savedTokens: curSaved, savedCostUsd: curCost });
           freshItems.push(item);
+        } else {
+          const prev = seenStackMap.get(item.id);
+          const dSaved = Math.max(0, curSaved - prev.savedTokens);
+          const dCost = Math.max(0, curCost - prev.savedCostUsd);
+          if (dSaved > 0 || dCost > 0) {
+            seenStackMap.set(item.id, { savedTokens: curSaved, savedCostUsd: curCost });
+            state.sessionSavedTokens += dSaved;
+            state.sessionSavedCostUsd += dCost;
+            const existingIdx = state.sessionStack.findIndex((s) => s?.id === item.id);
+            if (existingIdx >= 0) {
+              state.sessionStack[existingIdx] = item;
+            } else {
+              state.sessionStack.unshift(item);
+            }
+          }
         }
       }
       if (freshItems.length > 0) {

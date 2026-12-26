@@ -24,7 +24,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "view_file|run_command",
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",

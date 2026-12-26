@@ -89,7 +89,7 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, edition: 'free-local-first', version: '1.1.5' });
+  res.json({ ok: true, edition: 'free-local-first', version: '1.1.6' });
 });
 
 app.get('/api/providers', (_req, res) => {
@@ -352,8 +352,14 @@ app.post('/api/telemetry/agents', (req, res) => {
     }
 
     const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 40_000) : '';
+    const activityText = typeof body.activityText === 'string' ? body.activityText.trim().slice(0, 40_000) : '';
+    const heartbeat = Boolean(body.heartbeat);
     const boundary = sanitizePromptBoundary({ prompt });
     if (boundary.securityFlags.length > 0) {
+      return res.status(400).json({ error: 'Blocked by OWASP-LLM01 prompt boundary policy.' });
+    }
+    const activityBoundary = activityText ? sanitizePromptBoundary({ prompt: activityText }) : { safeUser: '', securityFlags: [] };
+    if (activityBoundary.securityFlags.length > 0) {
       return res.status(400).json({ error: 'Blocked by OWASP-LLM01 prompt boundary policy.' });
     }
 
@@ -366,6 +372,8 @@ app.post('/api/telemetry/agents', (req, res) => {
         agentId: body.agentId || `agent_${Date.now()}`,
         title: body.title || 'AI Agent Worker',
         prompt: boundary.safeUser,
+        activityText: activityBoundary.safeUser,
+        heartbeat,
         mediaType,
         codeSnippet,
         status,

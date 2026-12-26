@@ -4,6 +4,7 @@
  * Updates workspace timestamp cleanly without blocking agent stop.
  */
 import fs from 'node:fs';
+import { syncAgent } from './_sync.mjs';
 import { loadLocalState, saveLocalState, ensureProject, slugifyProject } from '../../../../src/core/local-store.mjs';
 
 function readStdin() {
@@ -21,5 +22,8 @@ const state = loadLocalState();
 const project = ensureProject(state, slug, { name: slug });
 project.updatedAt = new Date().toISOString();
 saveLocalState(state);
+
+// Clear this agent from the console right away instead of waiting for the idle timeout.
+await syncAgent(payload, { hook: 'stop', status: 'completed', title: 'Antigravity turn finished' });
 
 process.stdout.write(JSON.stringify({ decision: 'allow' }));

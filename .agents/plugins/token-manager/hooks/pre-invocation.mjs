@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { loadLocalState, saveLocalState, ensureProject, slugifyProject } from '../../../../src/core/local-store.mjs';
 import { estimateTokens } from '../../../../src/core/tokenizer.mjs';
 import { evaluateBudget } from '../../../../src/core/providers.mjs';
+import { syncAgent } from './_sync.mjs';
 
 function readStdin() {
   try {
@@ -26,6 +27,15 @@ const convId = String(payload.conversationId || 'default');
 const state = loadLocalState();
 const project = ensureProject(state, slug, { name: slug });
 const incomingTokens = estimateTokens(payload.lastUserInput || '', project.defaultProvider, project.defaultModel);
+
+// Show the agent in the console the moment the user sends a task (turn start), then heartbeat each model call.
+const userInput = String(payload.lastUserInput || '');
+await syncAgent(payload, {
+  hook: 'pre-invocation',
+  title: userInput || 'Antigravity Agent Turn',
+  prompt: invocationNum === 0 ? userInput : '',
+  heartbeat: invocationNum !== 0,
+});
 
 const decision = evaluateBudget({
   usedTokens: project.usedTokens,

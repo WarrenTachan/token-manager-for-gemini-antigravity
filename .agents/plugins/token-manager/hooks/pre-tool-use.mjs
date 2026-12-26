@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import { loadLocalState, saveLocalState, ensureProject, slugifyProject } from '../../../../src/core/local-store.mjs';
 import { estimateTokens } from '../../../../src/core/tokenizer.mjs';
+import { syncAgent } from './_sync.mjs';
 import { evaluateAgentTelemetry, RED_ALERT_TOKEN_THRESHOLD } from '../../../../src/core/agent-booster.mjs';
 
 function readStdin() {
@@ -63,6 +64,13 @@ const telemetry = evaluateAgentTelemetry({
 });
 
 saveLocalState(state);
+
+// Live heartbeat: every tool call keeps the agent visible and adds its real argument size once.
+await syncAgent(payload, {
+  hook: 'pre-tool-use',
+  title: toolName ? `Running ${toolName}` : 'Antigravity Agent',
+  activityText: JSON.stringify(args).slice(0, 8000),
+});
 
 // 1. Hard stop if project token budget is exhausted
 if (project.enforcementMode === 'hard_stop' && project.usedTokens >= project.tokenBudget) {
