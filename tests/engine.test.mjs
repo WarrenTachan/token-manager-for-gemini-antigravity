@@ -32,7 +32,7 @@ import {
   evaluateWorkloadWithModes,
   upsertAgentSession,
 } from '../src/core/live-telemetry.mjs';
-import { createDefaultState, updateLocalState } from '../src/core/local-store.mjs';
+import { updateLocalState } from '../src/core/local-store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -268,7 +268,19 @@ assert.equal(txResult, 4321);
 console.log('   OK (OWASP-LLM01/LLM02 boundary, redaction, no-tool mode & atomic lockfile passed!)');
 
 console.log('7. Testing Antigravity Live Heartbeat, Incremental Deltas, Stop Cleanup & TTL Expiry...');
-const hbState = createDefaultState();
+const hbState = {
+  liveSession: {
+    textBoostEnabled: true,
+    mediaBoostEnabled: true,
+    agentBoostEnabled: true,
+    connectedProvider: 'antigravity',
+    connectedModel: 'antigravity-agent',
+    isConnected: true,
+    redAlertThreshold: 10000,
+    requestStack: [],
+    agentSessions: {},
+  },
+};
 const startRes = upsertAgentSession(hbState, {
   agentId: 'antigravity-test1',
   title: 'Analyze server routes',
