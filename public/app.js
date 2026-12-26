@@ -1,5 +1,18 @@
-// Token Manager (Local-First MIT Edition) — Unprivileged Browser DOM Controller.
+// Token Manager — Unprivileged Browser DOM Controller & Sync UI.
 // Pure document.createElement + textContent rendering; zero filesystem, shell, or tool-execution privileges.
+
+import {
+  initFirebaseClient,
+  subscribeAuth,
+  subscribeUserData,
+  signInWithGoogle,
+  signOutUser,
+  isEmbeddedPreview,
+  saveProjectDoc,
+  deleteProjectDoc,
+  recordUsageLogDoc,
+  saveBoosterRunDoc,
+} from './firebase-client.js';
 
 const ARC_LEN = 320.44;
 const RED_THRESHOLD = 10000;
@@ -37,6 +50,138 @@ const PROVIDER_META = {
   claude: { name: 'Anthropic Claude', color: '#d97757' },
   deepseek: { name: 'DeepSeek', color: '#6366f1' },
 };
+
+const DEMO_PROJECTS = [
+  {
+    id: 'demo-proj-1',
+    isDemo: true,
+    name: 'Antigravity Core Agent',
+    slug: 'antigravity-core-agent',
+    description: 'Multi-agent coding assistant & PR reviewer',
+    tokenBudget: 1000000,
+    commandLimit: 40000,
+    warnThresholdPct: 80,
+    enforcementMode: 'auto_boost',
+    boosterPreset: 'turbo',
+    defaultProvider: 'gemini',
+    defaultModel: 'gemini-2.5-pro',
+    usedTokens: 642800,
+    savedTokens: 389400,
+    estimatedCostUsd: 1.842,
+    savedCostUsd: 1.296,
+    cacheHitTokens: 356000,
+    commandCount: 48,
+  },
+  {
+    id: 'demo-proj-2',
+    isDemo: true,
+    name: 'DeepSeek Research Pipeline',
+    slug: 'deepseek-research',
+    description: 'High-throughput analysis with KV Prefix-Cache alignment',
+    tokenBudget: 500000,
+    commandLimit: 25000,
+    warnThresholdPct: 80,
+    enforcementMode: 'hard_stop',
+    boosterPreset: 'ultra_a2a',
+    defaultProvider: 'deepseek',
+    defaultModel: 'deepseek-chat',
+    usedTokens: 432500,
+    savedTokens: 341200,
+    estimatedCostUsd: 0.214,
+    savedCostUsd: 0.312,
+    cacheHitTokens: 288000,
+    commandCount: 62,
+  },
+  {
+    id: 'demo-proj-3',
+    isDemo: true,
+    name: 'Video Studio Agent',
+    slug: 'video-studio-agent',
+    description: 'Draft-First keyframe & 480p pre-sampling pipeline',
+    tokenBudget: 300000,
+    commandLimit: 15000,
+    warnThresholdPct: 75,
+    enforcementMode: 'warn',
+    boosterPreset: 'balanced',
+    defaultProvider: 'claude',
+    defaultModel: 'claude-3-7-sonnet-latest',
+    usedTokens: 118400,
+    savedTokens: 61800,
+    estimatedCostUsd: 0.725,
+    savedCostUsd: 0.418,
+    cacheHitTokens: 64200,
+    commandCount: 29,
+  },
+];
+
+const DEMO_LOGS = [
+  {
+    id: 'demo-log-1',
+    projectId: 'demo-proj-1',
+    projectName: 'Antigravity Core Agent',
+    commandTitle: 'Distill 14 route files before auth middleware refactor',
+    commandType: 'code_explore',
+    provider: 'gemini',
+    model: 'gemini-2.5-pro',
+    rawInputTokens: 28400,
+    boostedInputTokens: 9650,
+    outputTokens: 2140,
+    savedTokens: 18750,
+    cacheHitTokens: 5800,
+    boosterPreset: 'turbo',
+    techniquesApplied: ['Agent Code Distiller', 'KV Prefix-Cache Aligner'],
+    costUsd: 0.0281,
+    savedCostUsd: 0.0294,
+    latencyMs: 540,
+    estimatedTimeSavedMs: 390,
+    status: 'boosted',
+    createdAt: new Date(Date.now() - 1000 * 60 * 12).toISOString(),
+  },
+  {
+    id: 'demo-log-2',
+    projectId: 'demo-proj-2',
+    projectName: 'DeepSeek Research Pipeline',
+    commandTitle: 'Subagent @A2A/1 handoff for Q4 competitive synthesis',
+    commandType: 'agent_handoff',
+    provider: 'deepseek',
+    model: 'deepseek-chat',
+    rawInputTokens: 16200,
+    boostedInputTokens: 5120,
+    outputTokens: 1480,
+    savedTokens: 11080,
+    cacheHitTokens: 3400,
+    boosterPreset: 'ultra_a2a',
+    techniquesApplied: ['Semantic Filler Pruner', 'Ultra @A2A/1 Protocol'],
+    costUsd: 0.0024,
+    savedCostUsd: 0.0046,
+    latencyMs: 280,
+    estimatedTimeSavedMs: 210,
+    status: 'warned',
+    createdAt: new Date(Date.now() - 1000 * 60 * 35).toISOString(),
+  },
+  {
+    id: 'demo-log-3',
+    projectId: 'demo-proj-3',
+    projectName: 'Video Studio Agent',
+    commandTitle: 'Distill 800-line crash stacktrace & isolate upstream timeout',
+    commandType: 'tool_output',
+    provider: 'claude',
+    model: 'claude-3-7-sonnet-latest',
+    rawInputTokens: 19800,
+    boostedInputTokens: 4320,
+    outputTokens: 1150,
+    savedTokens: 15480,
+    cacheHitTokens: 2600,
+    boosterPreset: 'turbo',
+    techniquesApplied: ['Log & Stacktrace Distiller', 'KV Prefix-Cache Verified'],
+    costUsd: 0.0231,
+    savedCostUsd: 0.0492,
+    latencyMs: 490,
+    estimatedTimeSavedMs: 360,
+    status: 'boosted',
+    createdAt: new Date(Date.now() - 1000 * 60 * 74).toISOString(),
+  },
+];
 
 const DEMO_WORKBENCH_TEXT = [
   'Hello! Could you please help review our checkout module latency?',
@@ -104,6 +249,7 @@ const CONSOLE_MODES = {
 };
 
 const state = {
+  user: null,
   view: 'console',
   ghostVisible: false,
   modes: { text: false, media: false, agent: false },
@@ -127,14 +273,15 @@ const state = {
   displayPct: 0,
   animFrame: null,
   providersCatalog: {},
-  projects: [],
-  logs: [],
+  projects: [...DEMO_PROJECTS],
+  logs: [...DEMO_LOGS],
   boosterRuns: [],
   activeBoosterPreset: 'turbo',
   activeAgentAction: 'distill_code',
   lastBoostResult: null,
   pluginFiles: [],
   activePluginFileKey: 'plugin.json',
+  unsubFirestore: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -186,10 +333,21 @@ function fmtUsd(n) {
 function showToast(msg, isError = false) {
   const toast = h('div', { className: isError ? 'toast error' : 'toast' }, msg);
   $('toastContainer').appendChild(toast);
-  setTimeout(() => toast.remove(), 3800);
+  setTimeout(() => toast.remove(), 4000);
 }
 
-// ===== Gauge, Multi-Mode Sync, Latency Bar & >10K RED ALERT =====
+function showAuthBannerNodes(nodes, type = 'info') {
+  const banner = $('authNoticeBanner');
+  banner.className = `banner banner-${type}`;
+  replaceContent(banner, nodes);
+  banner.classList.remove('hidden');
+}
+
+function hideAuthBanner() {
+  $('authNoticeBanner').classList.add('hidden');
+}
+
+// ===== CONSOLE GAUGE, MULTI-MODE SYNC, LATENCY BAR & >10K RED ALERT =====
 
 function getEnabledModeNames() {
   const out = [];
@@ -289,10 +447,12 @@ function syncSessionSavedUI() {
 
   $('consoleTotalSaved').textContent = `${fmtCompact(syncedSavedTokens)} tk (${fmtUsd(syncedSavedCost)})`;
   $('viewStackBtn').textContent = `View Stack (${stackCount})`;
+  if ($('stackDrawer')?.classList.contains('open')) renderStackModal();
   $('shareCardPct').textContent = fmtPct(ts.avgSavedPct || exactPct);
   $('shareCardDetail').textContent =
     `${fmtNum(syncedSavedTokens)} tokens (${fmtUsd(syncedSavedCost)} saved) across active Boost modes`;
 
+  // Update Console Telemetry & Savings KPI Strip
   if ($('consoleKpiUsed')) {
     $('consoleKpiUsed').textContent = fmtNum(ts.totalUsedTokens || 0);
     $('consoleKpiCmds').textContent = `${fmtNum(ts.totalCommands || 0)} requests tracked`;
@@ -487,7 +647,9 @@ async function syncFromServerTelemetry() {
     if (!resp.ok) return;
     const data = await resp.json();
     applyServerTelemetry(data);
-  } catch {}
+  } catch {
+    // Keep current UI state on transient offline poll
+  }
 }
 
 async function toggleBoostMode(mode) {
@@ -529,9 +691,10 @@ async function toggleBoostMode(mode) {
         createdAt: new Date().toISOString(),
       });
       syncSessionSavedUI();
-      showToast(`${mode.toUpperCase()} Boost ON · Cut -${fmtNum(deltaSaved)} tk (synced)`);
+      showToast(`${mode.toUpperCase()} Boost ON · Cut -${fmtNum(deltaSaved)} tk (synced with Antigravity)`);
     } else {
-      showToast(`${mode.toUpperCase()} Boost ${nextModes[mode] ? 'ON' : 'OFF'} · Synced`);
+      const label = nextModes[mode] ? 'ON' : 'OFF';
+      showToast(`${mode.toUpperCase()} Boost ${label} · Synced with Antigravity`);
     }
   } catch (err) {
     showToast(`Sync error: ${err.message}`, true);
@@ -570,7 +733,7 @@ function renderStackModal() {
       h(
         'div',
         { className: 'stack-item', style: { textAlign: 'center', color: 'var(--text-secondary)' } },
-        'No saved requests yet. Click Generate and toggle Text, Media, or Agent Boost to record real token savings.'
+        'No saved requests yet. Toggle Text, Media, or Agent Boost, or run an Antigravity task, to record real token savings.'
       )
     );
     return;
@@ -609,18 +772,29 @@ function renderStackModal() {
   replaceContent(listEl, nodes);
 }
 
-// ===== Local State Rendering (100% Pure DOM) =====
-
-async function refreshLocalState() {
-  try {
-    const resp = await fetch('/api/local/state');
-    const data = await resp.json();
-    state.projects = data.projects || [];
-    state.logs = data.logs || [];
-    state.boosterRuns = data.boosterRuns || [];
-    renderAll();
-  } catch {}
+function setPrimaryView(view) {
+  state.view = view;
+  $('consoleStage').classList.toggle('hidden', view !== 'console');
+  $('dashboardStage').classList.toggle('hidden', view !== 'dashboard');
+  $('viewModeToggleBtn').textContent = view === 'console' ? 'Dashboard' : 'Mini Console';
 }
+
+function toggleGhostHud(force = null) {
+  state.ghostVisible = force === null ? !state.ghostVisible : Boolean(force);
+  $('ghostHudDock').classList.toggle('hidden', !state.ghostVisible);
+  $('ghostHudToggleBtn').textContent = state.ghostVisible ? 'Hide Ghost HUD' : 'Ghost HUD';
+}
+
+function switchDashTab(tabName) {
+  document.querySelectorAll('.nav-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === tabName);
+  });
+  document.querySelectorAll('.tab-panel').forEach((panel) => {
+    panel.classList.toggle('active', panel.id === `tab-${tabName}`);
+  });
+}
+
+// ===== DASHBOARD & FIRESTORE SAFE DOM RENDERING =====
 
 function populateModelSelect(providerSelectId, modelSelectId, preferredModel = null) {
   const providerId = $(providerSelectId).value;
@@ -636,14 +810,15 @@ function populateModelSelect(providerSelectId, modelSelectId, preferredModel = n
 }
 
 function getAggregateStats() {
-  const totalUsed = state.projects.reduce((s, p) => s + (p.usedTokens || 0), 0);
-  const totalSaved = state.projects.reduce((s, p) => s + (p.savedTokens || 0), 0);
-  const totalCache = state.projects.reduce((s, p) => s + (p.cacheHitTokens || 0), 0);
-  const totalCost = state.projects.reduce((s, p) => s + (p.estimatedCostUsd || 0), 0);
-  const totalSavedCost = state.projects.reduce((s, p) => s + (p.savedCostUsd || 0), 0);
-  const totalCmds = state.projects.reduce((s, p) => s + (p.commandCount || 0), 0) || state.logs.length;
+  const projects = state.projects;
+  const totalUsed = projects.reduce((s, p) => s + (p.usedTokens || 0), 0);
+  const totalSaved = projects.reduce((s, p) => s + (p.savedTokens || 0), 0);
+  const totalCache = projects.reduce((s, p) => s + (p.cacheHitTokens || 0), 0);
+  const totalCost = projects.reduce((s, p) => s + (p.estimatedCostUsd || 0), 0);
+  const totalSavedCost = projects.reduce((s, p) => s + (p.savedCostUsd || 0), 0);
+  const totalCmds = projects.reduce((s, p) => s + (p.commandCount || 0), 0) || state.logs.length;
   const totalRaw = totalUsed + totalSaved;
-  const avgSavedPct = totalRaw > 0 ? Number(((totalSaved / totalRaw) * 100).toFixed(1)) : 67.9;
+  const avgSavedPct = totalRaw > 0 ? Number(((totalSaved / totalRaw) * 100).toFixed(1)) : 0;
   const cacheRate = totalUsed > 0 ? Number(Math.min(95, (totalCache / totalUsed) * 100).toFixed(1)) : 0;
   return { totalUsed, totalSaved, totalCache, totalCost, totalSavedCost, totalCmds, avgSavedPct, cacheRate };
 }
@@ -659,7 +834,6 @@ function renderDashboard() {
   const stats = getAggregateStats();
   $('tabBadgeProjects').textContent = String(state.projects.length);
   $('tabBadgeLogs').textContent = String(state.logs.length);
-  syncSessionSavedUI();
 
   $('kpiUsedTokens').textContent = fmtNum(stats.totalUsed);
   $('kpiCommandCount').textContent = `${fmtNum(stats.totalCmds)} commands · ${state.projects.length} projects`;
@@ -668,63 +842,74 @@ function renderDashboard() {
   $('kpiNetCost').textContent = fmtUsd(stats.totalCost);
   replaceContent($('kpiCostSaved'), 'Saved ', h('strong', {}, fmtUsd(stats.totalSavedCost)));
   $('kpiCacheRate').textContent = `${stats.cacheRate}%`;
-  $('kpiSpeedupMeta').textContent = `${fmtCompact(stats.totalCache)} cached tokens`;
+  $('kpiSpeedupMeta').textContent = `${fmtCompact(stats.totalCache)} cached · ~${Math.round(stats.avgSavedPct * 0.7 + 10)}% faster TTFT`;
+  syncSessionSavedUI();
 
-  $('shareCardPct').textContent = `-${stats.avgSavedPct}%`;
-  $('shareCardDetail').textContent =
-    `${fmtNum(stats.totalSaved)} tokens (${fmtUsd(stats.totalSavedCost)} saved) across Gemini, ChatGPT, Claude & DeepSeek`;
+  // Per-project list
+  const projBox = $('dashboardProjectsList');
+  if (!state.projects.length) {
+    replaceContent(
+      projBox,
+      h('div', { style: { color: 'var(--text-secondary)', fontSize: '13px' } }, 'No projects yet — click "+ Seed Demo" or create one under Budgets.')
+    );
+  } else {
+    const projectNodes = state.projects.map((p) => {
+      const pct = p.tokenBudget > 0 ? Math.min(100, (p.usedTokens / p.tokenBudget) * 100) : 0;
+      const barClass = pct >= 100 ? 'progress-fill danger' : pct >= (p.warnThresholdPct || 80) ? 'progress-fill warn' : 'progress-fill';
+      const modeClass =
+        p.enforcementMode === 'hard_stop'
+          ? 'badge badge-rose'
+          : p.enforcementMode === 'auto_boost'
+            ? 'badge badge-emerald'
+            : 'badge badge-amber';
+      const provColor = PROVIDER_META[p.defaultProvider]?.color || '#06b6d4';
 
-  // Projects list
-  const projectNodes = state.projects.map((p) => {
-    const pct = p.tokenBudget > 0 ? Math.min(100, (p.usedTokens / p.tokenBudget) * 100) : 0;
-    const barClass = pct >= 100 ? 'progress-fill danger' : pct >= (p.warnThresholdPct || 80) ? 'progress-fill warn' : 'progress-fill';
-    const modeClass =
-      p.enforcementMode === 'hard_stop'
-        ? 'badge badge-rose'
-        : p.enforcementMode === 'auto_boost'
-          ? 'badge badge-emerald'
-          : 'badge badge-amber';
-    const provColor = PROVIDER_META[p.defaultProvider]?.color || '#06b6d4';
-
-    return h(
-      'div',
-      { className: 'project-item' },
-      h(
+      return h(
         'div',
-        { className: 'project-item-top' },
+        { className: 'project-item' },
         h(
           'div',
-          { className: 'project-name' },
-          h('span', { className: 'provider-dot', style: { background: provColor } }),
-          p.name
+          { className: 'project-item-top' },
+          h(
+            'div',
+            { className: 'project-name' },
+            h('span', { className: 'provider-dot', style: { background: provColor } }),
+            p.name,
+            p.isDemo ? h('span', { className: 'badge badge-indigo' }, 'Demo') : null
+          ),
+          h(
+            'div',
+            { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+            h('span', { className: 'badge badge-cyan' }, p.boosterPreset),
+            h('span', { className: modeClass }, p.enforcementMode)
+          )
         ),
         h(
           'div',
-          { style: { display: 'flex', gap: '6px' } },
-          h('span', { className: 'badge badge-cyan' }, p.boosterPreset),
-          h('span', { className: modeClass }, p.enforcementMode)
+          { className: 'progress-track' },
+          h('div', { className: barClass, style: { width: `${pct.toFixed(1)}%` } })
+        ),
+        h(
+          'div',
+          { className: 'project-meta-row num-metric' },
+          h('span', {}, `${fmtNum(p.usedTokens)} / ${fmtNum(p.tokenBudget)} tk (${pct.toFixed(1)}%)`),
+          h('span', { style: { color: 'var(--emerald)' } }, `Saved ${fmtNum(p.savedTokens)} tk · ${fmtUsd(p.savedCostUsd)}`)
         )
-      ),
-      h(
-        'div',
-        { className: 'progress-track' },
-        h('div', { className: barClass, style: { width: `${pct.toFixed(1)}%` } })
-      ),
-      h(
-        'div',
-        { className: 'project-meta-row num-metric' },
-        h('span', {}, `${fmtNum(p.usedTokens)} / ${fmtNum(p.tokenBudget)} tk (${pct.toFixed(1)}%)`),
-        h('span', { style: { color: 'var(--emerald)' } }, `Saved ${fmtNum(p.savedTokens)} tk · ${fmtUsd(p.savedCostUsd)}`)
-      )
-    );
-  });
-  replaceContent($('dashboardProjectsList'), projectNodes);
+      );
+    });
+    replaceContent(projBox, projectNodes);
+  }
 
   // Provider breakdown
   const provTotals = { gemini: 0, openai: 0, claude: 0, deepseek: 0 };
   for (const log of state.logs) {
     if (provTotals[log.provider] !== undefined) {
       provTotals[log.provider] += (log.boostedInputTokens || 0) + (log.outputTokens || 0);
+    }
+  }
+  if (Object.values(provTotals).reduce((a, b) => a + b, 0) === 0) {
+    for (const p of state.projects) {
+      if (provTotals[p.defaultProvider] !== undefined) provTotals[p.defaultProvider] += p.usedTokens || 0;
     }
   }
   const grandProv = Object.values(provTotals).reduce((a, b) => a + b, 0) || 1;
@@ -754,30 +939,41 @@ function renderDashboard() {
   });
   replaceContent($('providerBreakdownBox'), provNodes);
 
-  // Per-command table
+  // Usage table
   const fProj = $('filterProject').value;
   const fProv = $('filterProvider').value;
   const filtered = state.logs.filter(
-    (l) => (fProj === 'all' || l.projectSlug === fProj) && (fProv === 'all' || l.provider === fProv)
+    (l) => (fProj === 'all' || l.projectId === fProj) && (fProv === 'all' || l.provider === fProv)
   );
 
   if (!filtered.length) {
-    const emptyRow = h(
-      'tr',
-      {},
+    replaceContent(
+      $('usageTableBody'),
       h(
-        'td',
-        { colspan: '7', style: { textAlign: 'center', color: 'var(--text-secondary)', padding: '22px' } },
-        'No commands recorded yet. Run a request in AI Gateway or via Antigravity hooks.'
+        'tr',
+        {},
+        h(
+          'td',
+          { colspan: '7', style: { textAlign: 'center', color: 'var(--text-secondary)', padding: '22px' } },
+          'No usage logs match this filter. Run a request in AI Gateway to record live telemetry.'
+        )
       )
     );
-    replaceContent($('usageTableBody'), emptyRow);
     return;
   }
 
   const rows = filtered.slice(0, 50).map((l) => {
     const provColor = PROVIDER_META[l.provider]?.color || '#06b6d4';
     const pctSaved = l.rawInputTokens > 0 ? Math.round((l.savedTokens / l.rawInputTokens) * 100) : 0;
+    const badgeClass =
+      l.status === 'blocked'
+        ? 'badge badge-rose'
+        : l.status === 'warned'
+          ? 'badge badge-amber'
+          : l.status === 'boosted'
+            ? 'badge badge-emerald'
+            : 'badge badge-cyan';
+
     return h(
       'tr',
       {},
@@ -806,37 +1002,61 @@ function renderDashboard() {
         { className: 'num-metric', style: { color: 'var(--emerald)', fontWeight: '700' } },
         `-${fmtNum(l.savedTokens)} (${pctSaved}%)`
       ),
-      h('td', { className: 'num-metric', style: { fontSize: '12px' } }, fmtUsd(l.costUsd)),
-      h('td', {}, h('span', { className: 'badge badge-emerald' }, l.status))
+      h(
+        'td',
+        { className: 'num-metric', style: { fontSize: '12px' } },
+        fmtUsd(l.costUsd),
+        h('div', { style: { fontSize: '11px', color: 'var(--emerald)' } }, `-${fmtUsd(l.savedCostUsd)}`)
+      ),
+      h('td', {}, h('span', { className: badgeClass }, l.status))
     );
   });
   replaceContent($('usageTableBody'), rows);
 }
 
 function renderProjectSelectors() {
-  const prevF = $('filterProject').value;
+  const prevFilter = $('filterProject').value;
+  const prevSim = $('simProjectSelect').value;
+  const prevGw = $('gwProject').value;
+
   const filterOpts = [
     h('option', { value: 'all' }, 'All Projects'),
-    ...state.projects.map((p) => h('option', { value: p.slug }, p.name)),
+    ...state.projects.map((p) => h('option', { value: p.id }, p.name)),
   ];
   replaceContent($('filterProject'), filterOpts);
-  if ([...$('filterProject').options].some((o) => o.value === prevF)) {
-    $('filterProject').value = prevF;
+  if ([...$('filterProject').options].some((o) => o.value === prevFilter)) {
+    $('filterProject').value = prevFilter;
   }
 
   const makeProjOpts = () =>
-    state.projects.map((p) =>
-      h('option', { value: p.slug }, `${p.name} (${fmtCompact(p.usedTokens)} / ${fmtCompact(p.tokenBudget)})`)
-    );
+    state.projects.length
+      ? state.projects.map((p) =>
+          h('option', { value: p.id }, `${p.name} (${fmtCompact(p.usedTokens)} / ${fmtCompact(p.tokenBudget)})`)
+        )
+      : [h('option', { value: '' }, '-- No projects --')];
+
   replaceContent($('simProjectSelect'), makeProjOpts());
   replaceContent($('gwProject'), makeProjOpts());
+  if ([...$('simProjectSelect').options].some((o) => o.value === prevSim)) $('simProjectSelect').value = prevSim;
+  if ([...$('gwProject').options].some((o) => o.value === prevGw)) $('gwProject').value = prevGw;
 }
 
 function renderBudgetManager() {
+  const box = $('budgetProjectsManager');
+  if (!state.projects.length) {
+    replaceContent(
+      box,
+      h('div', { style: { color: 'var(--text-secondary)', fontSize: '13px' } }, 'No projects configured yet. Create your first project above.')
+    );
+    return;
+  }
+
   const nodes = state.projects.map((p) => {
+    const pct = p.tokenBudget > 0 ? ((p.usedTokens / p.tokenBudget) * 100).toFixed(1) : '0.0';
     const editBtn = h('button', {
       className: 'btn btn-secondary btn-sm',
       onClick: () => {
+        $('editProjectId').value = p.isDemo ? '' : p.id;
         $('projName').value = p.name;
         $('projSlug').value = p.slug;
         $('projBudget').value = p.tokenBudget;
@@ -847,20 +1067,25 @@ function renderBudgetManager() {
         $('projProvider').value = p.defaultProvider;
         populateModelSelect('projProvider', 'projModel', p.defaultModel);
         $('projDesc').value = p.description || '';
+        $('budgetFormTitle').textContent = p.isDemo ? `Clone "${p.name}"` : `Edit Budget: ${p.name}`;
+        $('resetBudgetFormBtn').classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       },
-    }, 'Edit');
+    }, 'Edit Budget');
 
-    const delBtn =
-      p.slug !== 'default-workspace'
-        ? h('button', {
-            className: 'btn btn-danger btn-sm',
-            onClick: async () => {
-              await fetch(`/api/local/projects/${encodeURIComponent(p.slug)}`, { method: 'DELETE' });
+    const delBtn = !p.isDemo
+      ? h('button', {
+          className: 'btn btn-danger btn-sm',
+          onClick: async () => {
+            try {
+              await deleteProjectDoc(p.id);
               showToast('Project deleted');
-              refreshLocalState();
-            },
-          }, 'Delete')
-        : null;
+            } catch (err) {
+              showToast(`Delete failed: ${err.message}`, true);
+            }
+          },
+        }, 'Delete')
+      : null;
 
     return h(
       'div',
@@ -870,29 +1095,35 @@ function renderBudgetManager() {
         { className: 'project-item-top' },
         h(
           'div',
-          { className: 'project-name' },
-          p.name,
-          ' ',
-          h('span', { className: 'mono', style: { fontSize: '11.5px', color: 'var(--text-muted)' } }, `(${p.slug})`)
+          {},
+          h(
+            'div',
+            { className: 'project-name' },
+            p.name,
+            ' ',
+            h('span', { className: 'mono', style: { fontSize: '11.5px', color: 'var(--text-muted)' } }, `(${p.slug})`)
+          ),
+          h('div', { style: { fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' } }, p.description || 'No description')
         ),
-        h('div', { style: { display: 'flex', gap: '8px' } }, editBtn, delBtn)
+        h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, editBtn, delBtn)
       ),
       h(
         'div',
         { className: 'project-meta-row num-metric', style: { marginTop: '8px' } },
-        h('span', {}, `Cap: ${fmtNum(p.tokenBudget)} | Cmd: ${fmtNum(p.commandLimit)} | Warn: ${p.warnThresholdPct}%`),
-        h('span', {}, `Mode: ${p.enforcementMode}`)
+        h('span', {}, `Cap: ${fmtNum(p.tokenBudget)} | Cmd Limit: ${fmtNum(p.commandLimit)} | Warn: ${p.warnThresholdPct}%`),
+        h('span', {}, `Mode: ${p.enforcementMode} | Used: ${pct}%`)
       )
     );
   });
-  replaceContent($('budgetProjectsManager'), nodes);
+  replaceContent(box, nodes);
 }
 
 function renderSavedBoosterRuns() {
+  const box = $('savedBoosterRunsList');
   if (!state.boosterRuns.length) {
     replaceContent(
-      $('savedBoosterRunsList'),
-      h('div', { style: { color: 'var(--text-secondary)', fontSize: '13px' } }, 'No saved local benchmarks yet.')
+      box,
+      h('div', { style: { color: 'var(--text-secondary)', fontSize: '13px' } }, 'No saved benchmarks yet. Run Text Boost above and click "Save Benchmark".')
     );
     return;
   }
@@ -916,99 +1147,145 @@ function renderSavedBoosterRuns() {
           { className: 'num-metric', style: { color: 'var(--emerald)', fontWeight: '700' } },
           `-${r.compressionPct}% (${fmtNum(r.originalTokens)} -> ${fmtNum(r.compressedTokens)} tk)`
         )
+      ),
+      h(
+        'div',
+        { className: 'project-meta-row', style: { marginTop: '5px' } },
+        h('span', {}, (r.techniquesApplied || []).join(' · ')),
+        h('span', { className: 'num-metric' }, `KV-Cache ${r.prefixCacheScore}/100 · Speedup +${r.estimatedSpeedupPct}%`)
       )
     )
   );
-  replaceContent($('savedBoosterRunsList'), nodes);
+  replaceContent(box, nodes);
 }
 
-// ===== Workbench =====
+// ===== WORKBENCH ENGINES =====
 
 async function runTextBoosterLab() {
-  const resp = await fetch('/api/boost', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      text: $('boosterInput').value,
-      preset: state.activeBoosterPreset,
-      provider: $('boosterProvider').value,
-    }),
-  });
-  const data = await resp.json();
-  state.lastBoostResult = data;
+  const text = $('boosterInput').value;
+  if (!text.trim()) return;
+  try {
+    const resp = await fetch('/api/boost', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text,
+        preset: state.activeBoosterPreset,
+        contentType: 'auto',
+        provider: $('boosterProvider').value,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || 'Boost failed');
 
-  $('boosterOutput').textContent = data.compressedText;
-  $('boostStatSaved').textContent = `-${data.compressionPct}%`;
-  $('boostStatTokens').textContent = `${fmtNum(data.originalTokens)} -> ${fmtNum(data.compressedTokens)} tk`;
-  $('boostStatSpeed').textContent = `+${data.estimatedSpeedupPct}%`;
-  $('boostStatCache').textContent = `${data.prefixCacheScore}/100`;
-  $('boostStatRetention').textContent = `${data.semanticRetentionPct}%`;
+    state.lastBoostResult = data;
+    $('boosterOutput').textContent = data.compressedText;
+    $('boostStatSaved').textContent = `-${data.compressionPct}%`;
+    $('boostStatTokens').textContent = `${fmtNum(data.originalTokens)} -> ${fmtNum(data.compressedTokens)} tk`;
+    $('boostStatSpeed').textContent = `+${data.estimatedSpeedupPct}%`;
+    $('boostStatCache').textContent = `${data.prefixCacheScore}/100`;
+    $('boostStatRetention').textContent = `${data.semanticRetentionPct}%`;
 
-  const stageNodes = (data.stageBreakdown || []).map((s) =>
-    h('div', {}, `• ${s.stage}: -${fmtNum(s.delta)} tk`)
-  );
-  replaceContent($('boostStagesDetail'), stageNodes);
-
-  const costNodes = Object.values(data.costComparison || {}).map((c) =>
-    h(
-      'div',
-      { className: 'num-metric', style: { display: 'flex', justifyContent: 'space-between', marginBottom: '4px' } },
-      h('span', {}, c.modelName),
+    const stageNodes = (data.stageBreakdown || []).map((s) =>
       h(
-        'span',
-        {},
-        `${fmtUsd(c.beforeUsd)} -> `,
-        h('strong', { style: { color: 'var(--emerald)' } }, fmtUsd(c.afterUsd)),
-        ` (-${c.savingsPct}%)`
+        'div',
+        { style: { marginBottom: '4px' } },
+        `• ${s.stage}: `,
+        s.delta > 0 ? h('span', { style: { color: 'var(--emerald)' } }, `-${fmtNum(s.delta)} tk`) : s.note || 'verified'
       )
-    )
-  );
-  replaceContent($('boostCostMatrix'), costNodes);
+    );
+    const router = data.routerRecommendation;
+    const routerNode = h(
+      'div',
+      { style: { marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--border)' } },
+      h('strong', { style: { color: 'var(--cyan)' } }, 'Smart Router: '),
+      h('span', { className: 'mono' }, `${router.provider}/${router.model}`),
+      h('div', { style: { fontSize: '12px', marginTop: '2px' } }, router.reason)
+    );
+    replaceContent($('boostStagesDetail'), [...stageNodes, routerNode]);
+
+    const costNodes = Object.entries(data.costComparison || {}).map(([pid, c]) =>
+      h(
+        'div',
+        { className: 'num-metric', style: { display: 'flex', justifyContent: 'space-between', marginBottom: '5px' } },
+        h(
+          'span',
+          {},
+          h('span', { className: 'provider-dot', style: { background: PROVIDER_META[pid]?.color, marginRight: '6px' } }),
+          c.modelName
+        ),
+        h(
+          'span',
+          {},
+          `${fmtUsd(c.beforeUsd)} -> `,
+          h('strong', { style: { color: 'var(--emerald)' } }, fmtUsd(c.afterUsd)),
+          ` (-${c.savingsPct}%)`
+        )
+      )
+    );
+    replaceContent($('boostCostMatrix'), costNodes);
+  } catch (err) {
+    showToast(`Boost error: ${err.message}`, true);
+  }
 }
 
 async function runAgentBoostLab() {
-  const resp = await fetch('/api/agent-boost', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      action: state.activeAgentAction,
-      source: $('agentCodeInput').value,
-      level: 'aggressive',
-    }),
-  });
-  const data = await resp.json();
-  if (state.activeAgentAction === 'distill_code') {
-    $('agentCodeOutput').textContent = data.distilledCode;
-    $('agentBoostSummary').textContent =
-      `Code Distilled: ${fmtNum(data.originalTokens)} -> ${fmtNum(data.distilledTokens)} tk (-${data.reductionPct}%)`;
-  } else {
-    $('agentCodeOutput').textContent = data.compactedTree;
-    $('agentBoostSummary').textContent =
-      `Repo Tree Compacted: ${fmtNum(data.originalTokens)} -> ${fmtNum(data.compactTokens)} tk (-${data.reductionPct}%)`;
+  const source = $('agentCodeInput').value;
+  if (!source.trim()) return;
+  try {
+    const resp = await fetch('/api/agent-boost', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: state.activeAgentAction, source, level: 'aggressive' }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || 'Agent boost failed');
+
+    if (state.activeAgentAction === 'distill_code') {
+      $('agentCodeOutput').textContent = data.distilledCode;
+      $('agentBoostSummary').textContent =
+        `Code Distilled: ${fmtNum(data.originalTokens)} -> ${fmtNum(data.distilledTokens)} tk (-${data.reductionPct}%) · Removed ${data.stats.commentsRemoved} comments, ${data.stats.logsStripped} debug logs, collapsed ${data.stats.bodiesCollapsed} bodies.`;
+    } else {
+      $('agentCodeOutput').textContent = data.compactedTree;
+      $('agentBoostSummary').textContent =
+        `Repo Tree Compacted: ${fmtNum(data.originalTokens)} -> ${fmtNum(data.compactTokens)} tk (-${data.reductionPct}%) · Kept ${data.keptFiles} source files.`;
+    }
+  } catch (err) {
+    showToast(`Agent Boost error: ${err.message}`, true);
   }
 }
 
 async function runMediaBoostLab() {
-  const resp = await fetch('/api/media-boost', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      prompt: $('mediaPromptInput').value,
-      mediaType: $('mediaTypeSelect').value,
-      resolution: $('mediaResSelect').value,
-      durationSec: 8,
-    }),
-  });
-  const res = await resp.json();
-  $('mediaBoostOutput').textContent = [
-    res.compiledPrompt,
-    '',
-    '# Pre-Process:',
-    res.ffmpegCommand,
-    '',
-    `Estimated Savings: -${res.reductionPct}% (${fmtNum(res.totalBeforeTokens)} -> ${fmtNum(res.totalAfterTokens)} tk)`,
-  ].join('\n');
+  try {
+    const resp = await fetch('/api/media-boost', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: $('mediaPromptInput').value,
+        mediaType: $('mediaTypeSelect').value,
+        resolution: $('mediaResSelect').value,
+        durationSec: 8,
+      }),
+    });
+    const res = await resp.json();
+    $('mediaBoostOutput').textContent = [
+      '=== Compiled Visual Spec ===',
+      res.compiledPrompt,
+      '',
+      '=== Pre-Processing Command (Copy & Run) ===',
+      res.ffmpegCommand,
+      '',
+      '=== Media Estimator (Heuristic) ===',
+      `Estimated Before: ${fmtNum(res.totalBeforeTokens)} tokens`,
+      `Estimated After: ${fmtNum(res.totalAfterTokens)} tokens (-${res.reductionPct}%)`,
+      `Techniques: ${res.techniques.join(' · ')}`,
+    ].join('\n');
+  } catch (err) {
+    showToast(`Media Boost error: ${err.message}`, true);
+  }
 }
+
+// ===== SHAREABLE WEEKLY SAVINGS CARD PNG =====
 
 function downloadSavingsCardPng() {
   const stats = getAggregateStats();
@@ -1026,31 +1303,42 @@ function downloadSavingsCardPng() {
   ctx.strokeRect(20, 20, 920, 500);
   ctx.fillStyle = '#f1f5f9';
   ctx.font = '800 32px Inter, system-ui, sans-serif';
-  ctx.fillText('Token Manager (MIT Open-Source)', 56, 86);
+  ctx.fillText('Token Manager', 56, 86);
   ctx.fillStyle = '#10b981';
   ctx.font = '700 20px Inter, system-ui, sans-serif';
-  ctx.fillText('LOCAL-FIRST · NO MIDDLEWARE · >10K CIRCUIT BREAKER', 56, 124);
+  ctx.fillText('LOCAL-FIRST · STRUCTURE-PRESERVING · >10K CIRCUIT BREAKER', 56, 124);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '600 22px Inter, system-ui, sans-serif';
+  ctx.fillText('THIS WEEK I TRIMMED', 56, 206);
   ctx.fillStyle = '#10b981';
   ctx.font = '800 112px Inter, system-ui, sans-serif';
-  ctx.fillText(`-${stats.avgSavedPct}%`, 52, 316);
+  ctx.fillText(`-${stats.avgSavedPct}%`, 52, 326);
   ctx.fillStyle = '#f1f5f9';
-  ctx.font = '700 26px Inter, system-ui, sans-serif';
-  ctx.fillText(`${fmtNum(stats.totalSaved)} tokens (${fmtUsd(stats.totalSavedCost)} est. saved)`, 56, 382);
+  ctx.font = '700 28px Inter, system-ui, sans-serif';
+  ctx.fillText(`${fmtNum(stats.totalSaved)} tokens (${fmtUsd(stats.totalSavedCost)} est. saved)`, 56, 386);
   ctx.fillStyle = '#94a3b8';
-  ctx.font = '500 20px Inter, system-ui, sans-serif';
-  ctx.fillText('github.com/WarrenTachan/token-manager-plugin', 56, 466);
+  ctx.font = '500 21px Inter, system-ui, sans-serif';
+  ctx.fillText('Text · Media · Agent Boost across Gemini, ChatGPT, Claude & DeepSeek', 56, 466);
+
   const link = document.createElement('a');
   link.download = 'token-manager-savings-card.png';
   link.href = canvas.toDataURL('image/png');
   link.click();
+  showToast('Downloaded Weekly Savings Card PNG');
 }
 
+// ===== PLUGIN BUNDLE =====
+
 async function loadPluginBundle() {
-  const resp = await fetch('/api/plugin/bundle');
-  const data = await resp.json();
-  state.pluginFiles = data.files || [];
-  $('proxyEndpointLabel').textContent = `${window.location.origin}/v1/chat/completions`;
-  renderPluginTabs();
+  try {
+    const resp = await fetch('/api/plugin/bundle');
+    const data = await resp.json();
+    state.pluginFiles = data.files || [];
+    $('proxyEndpointLabel').textContent = `${window.location.origin}/v1/chat/completions`;
+    renderPluginTabs();
+  } catch {
+    $('pluginFileViewer').textContent = 'Unable to load plugin bundle';
+  }
 }
 
 function renderPluginTabs() {
@@ -1072,30 +1360,78 @@ function renderPluginTabs() {
   $('pluginFileViewer').textContent = current ? current.content : '';
 }
 
+// ===== AUTH & SEED =====
+
+function handleAuthError(err) {
+  const code = err?.code || '';
+  const msg = err?.message || String(err);
+  if (
+    isEmbeddedPreview() ||
+    code === 'auth/popup-blocked' ||
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request' ||
+    code === 'auth/unauthorized-domain'
+  ) {
+    const standaloneUrl = new URL(window.location.href);
+    if (standaloneUrl.hostname === '127.0.0.1') standaloneUrl.hostname = 'localhost';
+    showAuthBannerNodes(
+      [
+        h('span', {}, `Popup sign-in unavailable here (${code || 'embedded preview'}).`),
+        h(
+          'a',
+          {
+            className: 'btn btn-primary btn-sm',
+            href: standaloneUrl.toString(),
+            target: '_blank',
+            rel: 'noopener noreferrer',
+          },
+          'Open in Browser to Sign In'
+        ),
+      ],
+      'warn'
+    );
+  } else {
+    showToast(`Sign-in error: ${msg}`, true);
+  }
+}
+
+async function seedStarterWorkspace() {
+  try {
+    $('seedBtn').disabled = true;
+    $('seedBtn').textContent = 'Seeding...';
+    for (const demo of DEMO_PROJECTS) {
+      const { id: _oldId, isDemo: _d, ...clean } = demo;
+      const newProjId = await saveProjectDoc(clean);
+      for (const l of DEMO_LOGS.filter((x) => x.projectId === demo.id)) {
+        await recordUsageLogDoc({ ...l, projectId: newProjId, projectName: demo.name });
+      }
+    }
+    showToast('Starter projects & usage logs saved to your account');
+  } catch (err) {
+    showToast(`Seed failed: ${err.message}`, true);
+  } finally {
+    $('seedBtn').disabled = false;
+    $('seedBtn').textContent = '+ Seed Demo';
+  }
+}
+
+// ===== BOOTSTRAP =====
+
 async function bootstrap() {
-  const pResp = await fetch('/api/providers');
-  state.providersCatalog = (await pResp.json()).providers || {};
-  populateModelSelect('projProvider', 'projModel');
-  populateModelSelect('gwProvider', 'gwModel');
+  try {
+    const resp = await fetch('/api/providers');
+    const data = await resp.json();
+    state.providersCatalog = data.providers || {};
+    populateModelSelect('projProvider', 'projModel');
+    populateModelSelect('gwProvider', 'gwModel');
+  } catch {}
 
-  await Promise.all([refreshLocalState(), loadPluginBundle()]);
+  loadPluginBundle();
 
-  $('viewModeToggleBtn').addEventListener('click', () => {
-    state.view = state.view === 'console' ? 'dashboard' : 'console';
-    $('consoleStage').classList.toggle('hidden', state.view !== 'console');
-    $('dashboardStage').classList.toggle('hidden', state.view !== 'dashboard');
-    $('viewModeToggleBtn').textContent = state.view === 'console' ? 'Dashboard' : 'Mini Console';
-  });
-  $('backToConsoleBtn').addEventListener('click', () => $('viewModeToggleBtn').click());
-
-  $('ghostHudToggleBtn').addEventListener('click', () => {
-    state.ghostVisible = !state.ghostVisible;
-    $('ghostHudDock').classList.toggle('hidden', !state.ghostVisible);
-  });
-  $('ghostCloseBtn').addEventListener('click', () => {
-    state.ghostVisible = false;
-    $('ghostHudDock').classList.add('hidden');
-  });
+  $('viewModeToggleBtn').addEventListener('click', () => setPrimaryView(state.view === 'console' ? 'dashboard' : 'console'));
+  $('backToConsoleBtn').addEventListener('click', () => setPrimaryView('console'));
+  $('ghostHudToggleBtn').addEventListener('click', () => toggleGhostHud());
+  $('ghostCloseBtn').addEventListener('click', () => toggleGhostHud(false));
 
   $('btnTextBoost').addEventListener('click', () => toggleBoostMode('text'));
   $('btnMediaBoost').addEventListener('click', () => toggleBoostMode('media'));
@@ -1106,13 +1442,25 @@ async function bootstrap() {
     syncModelConnection(!state.isConnected, state.connectedProvider, state.connectedModel);
   });
 
-  $('viewStackBtn').addEventListener('click', () => {
-    renderStackModal();
-    $('stackModal').classList.remove('hidden');
+  const setStackOpen = (open) => {
+    const drawer = $('stackDrawer');
+    if (open) renderStackModal();
+    drawer.classList.toggle('open', open);
+    drawer.setAttribute('aria-hidden', String(!open));
+    $('viewStackBtn').setAttribute('aria-expanded', String(open));
+  };
+  $('viewStackBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    setStackOpen(!$('stackDrawer').classList.contains('open'));
   });
-  $('closeStackModalBtn').addEventListener('click', () => $('stackModal').classList.add('hidden'));
-  $('stackModal').addEventListener('click', (e) => {
-    if (e.target === $('stackModal')) $('stackModal').classList.add('hidden');
+  document.addEventListener('click', (e) => {
+    const drawer = $('stackDrawer');
+    if (!drawer.classList.contains('open')) return;
+    if (drawer.contains(e.target) || $('viewStackBtn').contains(e.target)) return;
+    setStackOpen(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setStackOpen(false);
   });
 
   $('openProPlanModalBtn').addEventListener('click', () => $('proPlanModal').classList.remove('hidden'));
@@ -1120,58 +1468,31 @@ async function bootstrap() {
   $('proDoneBtn').addEventListener('click', () => $('proPlanModal').classList.add('hidden'));
   $('proTryDemoBtn').addEventListener('click', () => {
     $('proPlanModal').classList.add('hidden');
-    $('viewModeToggleBtn').click();
+    setPrimaryView('dashboard');
   });
   $('proPlanModal').addEventListener('click', (e) => {
     if (e.target === $('proPlanModal')) $('proPlanModal').classList.add('hidden');
   });
 
   document.querySelectorAll('.nav-tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const targetTab = btn.dataset.tab;
-      document.querySelectorAll('.nav-tab').forEach((b) => {
-        b.classList.toggle('active', b === btn);
-      });
-      document.querySelectorAll('.tab-panel').forEach((p) => {
-        p.classList.toggle('active', p.id === `tab-${targetTab}`);
-      });
-    });
+    btn.addEventListener('click', () => switchDashTab(btn.dataset.tab));
   });
-  $('jumpToBudgetBtn').addEventListener('click', () => {
-    document.querySelector('[data-tab="budgets"]').click();
-  });
+  $('jumpToBudgetBtn').addEventListener('click', () => switchDashTab('budgets'));
 
   $('workbenchModePills').querySelectorAll('[data-wb]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const targetWb = btn.dataset.wb;
-      $('workbenchModePills').querySelectorAll('[data-wb]').forEach((b) => {
-        b.classList.toggle('active', b === btn);
-      });
-      for (const k of ['text', 'agent', 'media']) {
-        $(`wb-${k}`).classList.toggle('hidden', k !== targetWb);
-      }
+      const target = btn.dataset.wb;
+      $('workbenchModePills').querySelectorAll('[data-wb]').forEach((b) => b.classList.toggle('active', b === btn));
+      ['text', 'agent', 'media'].forEach((k) => $(`wb-${k}`).classList.toggle('hidden', k !== target));
     });
   });
 
   $('agentActionPills').querySelectorAll('[data-agent-action]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.activeAgentAction = btn.dataset.agentAction;
-      $('agentActionPills').querySelectorAll('[data-agent-action]').forEach((b) => {
-        b.classList.toggle('active', b === btn);
-      });
-      const sample = state.activeAgentAction === 'distill_code' ? SAMPLE_AGENT_CODE : SAMPLE_REPO_TREE;
-      $('agentCodeInput').value = sample;
+      $('agentActionPills').querySelectorAll('[data-agent-action]').forEach((b) => b.classList.toggle('active', b === btn));
+      $('agentCodeInput').value = state.activeAgentAction === 'distill_code' ? SAMPLE_AGENT_CODE : SAMPLE_REPO_TREE;
       runAgentBoostLab();
-    });
-  });
-
-  $('boosterPresetPills').querySelectorAll('[data-preset]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.activeBoosterPreset = btn.dataset.preset;
-      $('boosterPresetPills').querySelectorAll('[data-preset]').forEach((b) => {
-        b.classList.toggle('active', b === btn);
-      });
-      runTextBoosterLab();
     });
   });
 
@@ -1179,28 +1500,40 @@ async function bootstrap() {
   $('runAgentBoostLabBtn').addEventListener('click', runAgentBoostLab);
   $('runMediaBoostLabBtn').addEventListener('click', runMediaBoostLab);
 
+  $('boosterPresetPills').querySelectorAll('[data-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.activeBoosterPreset = btn.dataset.preset;
+      $('boosterPresetPills').querySelectorAll('[data-preset]').forEach((b) => b.classList.toggle('active', b === btn));
+      runTextBoosterLab();
+    });
+  });
+
   $('saveBoostRunBtn').addEventListener('click', async () => {
     if (!state.lastBoostResult) return;
-    await fetch('/api/local/runs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...state.lastBoostResult,
-        title: $('boosterInput').value.split('\n')[0].slice(0, 72),
-      }),
-    });
-    showToast('Saved benchmark locally');
-    refreshLocalState();
+    try {
+      const title = (state.lastBoostResult.originalText || '').split('\n')[0].slice(0, 72) || 'Booster Benchmark';
+      const firstReal = state.projects.find((p) => !p.isDemo);
+      await saveBoosterRunDoc({ ...state.lastBoostResult, title, projectId: firstReal ? firstReal.id : '' });
+      showToast('Benchmark saved to your account');
+    } catch (err) {
+      handleAuthError(err);
+    }
   });
 
   $('openShareCardBtn').addEventListener('click', () => $('shareModal').classList.remove('hidden'));
   $('closeShareModalBtn').addEventListener('click', () => $('shareModal').classList.add('hidden'));
+  $('shareModal').addEventListener('click', (e) => {
+    if (e.target === $('shareModal')) $('shareModal').classList.add('hidden');
+  });
   $('copyShareTextBtn').addEventListener('click', async () => {
     const s = getAggregateStats();
-    const repoUrl = 'https://github.com/WarrenTachan/token-manager-plugin';
-    const shareMsg = `Token Manager trimmed -${s.avgSavedPct}% input tokens (${fmtNum(s.totalSaved)} tk) locally · MIT: ${repoUrl}`;
-    await navigator.clipboard.writeText(shareMsg);
-    showToast('Copied post text');
+    const post = `Token Manager trimmed -${s.avgSavedPct}% input tokens (${fmtNum(s.totalSaved)} tk / ${fmtUsd(s.totalSavedCost)} est.) across Gemini, ChatGPT, Claude & DeepSeek.`;
+    try {
+      await navigator.clipboard.writeText(post);
+      showToast('Share text copied to clipboard');
+    } catch {
+      showToast('Unable to copy automatically', true);
+    }
   });
   $('downloadSharePngBtn').addEventListener('click', downloadSavingsCardPng);
 
@@ -1209,37 +1542,79 @@ async function bootstrap() {
   $('projProvider').addEventListener('change', () => populateModelSelect('projProvider', 'projModel'));
   $('gwProvider').addEventListener('change', () => populateModelSelect('gwProvider', 'gwModel'));
 
+  $('projName').addEventListener('input', () => {
+    if (!$('editProjectId').value) {
+      $('projSlug').value = $('projName').value
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 64);
+    }
+  });
+
+  $('resetBudgetFormBtn').addEventListener('click', () => {
+    $('budgetForm').reset();
+    $('editProjectId').value = '';
+    $('budgetFormTitle').textContent = 'Create / Edit Project Token Budget';
+    $('resetBudgetFormBtn').classList.add('hidden');
+    populateModelSelect('projProvider', 'projModel');
+  });
+
   $('budgetForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    await fetch('/api/local/projects', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: $('projName').value,
-        slug: $('projSlug').value || $('projName').value,
-        description: $('projDesc').value,
-        tokenBudget: Number($('projBudget').value),
-        commandLimit: Number($('projCmdLimit').value),
-        warnThresholdPct: Number($('projWarnPct').value),
-        enforcementMode: $('projEnforcement').value,
-        boosterPreset: $('projBooster').value,
-        defaultProvider: $('projProvider').value,
-        defaultModel: $('projModel').value,
-      }),
-    });
-    showToast('Saved local project budget');
-    refreshLocalState();
+    const existingId = $('editProjectId').value || null;
+    const existingObj = existingId ? state.projects.find((p) => p.id === existingId) : null;
+    try {
+      $('saveBudgetBtn').disabled = true;
+      await saveProjectDoc(
+        {
+          name: $('projName').value,
+          slug: $('projSlug').value || $('projName').value,
+          description: $('projDesc').value,
+          tokenBudget: Number($('projBudget').value),
+          commandLimit: Number($('projCmdLimit').value),
+          warnThresholdPct: Number($('projWarnPct').value),
+          enforcementMode: $('projEnforcement').value,
+          boosterPreset: $('projBooster').value,
+          defaultProvider: $('projProvider').value,
+          defaultModel: $('projModel').value,
+          usedTokens: existingObj?.usedTokens || 0,
+          savedTokens: existingObj?.savedTokens || 0,
+          estimatedCostUsd: existingObj?.estimatedCostUsd || 0,
+          savedCostUsd: existingObj?.savedCostUsd || 0,
+          cacheHitTokens: existingObj?.cacheHitTokens || 0,
+          commandCount: existingObj?.commandCount || 0,
+          createdAt: existingObj?.createdAt,
+        },
+        existingId
+      );
+      showToast(existingId ? 'Project budget updated' : 'Project budget created');
+      $('resetBudgetFormBtn').click();
+    } catch (err) {
+      handleAuthError(err);
+    } finally {
+      $('saveBudgetBtn').disabled = false;
+    }
   });
 
   $('runBudgetSimBtn').addEventListener('click', async () => {
-    const p = state.projects.find((x) => x.slug === $('simProjectSelect').value) || state.projects[0];
-    if (!p) return;
+    const proj = state.projects.find((p) => p.id === $('simProjectSelect').value);
+    if (!proj) return;
     const resp = await fetch('/api/budget/evaluate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...p, incomingTokens: Number($('simIncomingTokens').value || 0) }),
+      body: JSON.stringify({
+        usedTokens: proj.usedTokens,
+        tokenBudget: proj.tokenBudget,
+        commandLimit: proj.commandLimit,
+        warnThresholdPct: proj.warnThresholdPct,
+        enforcementMode: proj.enforcementMode,
+        boosterPreset: proj.boosterPreset,
+        incomingTokens: Number($('simIncomingTokens').value || 0),
+      }),
     });
-    $('budgetSimOutput').textContent = JSON.stringify(await resp.json(), null, 2);
+    const res = await resp.json();
+    $('budgetSimOutput').textContent = JSON.stringify({ project: proj.name, ...res }, null, 2);
   });
 
   $('runLoopSimBtn').addEventListener('click', async () => {
@@ -1248,82 +1623,153 @@ async function bootstrap() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'telemetry',
-        activeAgents: 4,
-        liveTokens: 11850,
-        recentToolFingerprints: ['view_file:a', 'view_file:a', 'view_file:a'],
+        activeAgents: Math.max(4, state.activeAgents),
+        liveTokens: Math.max(11500, state.liveTokens),
+        recentToolFingerprints: ['view_file:server.js', 'view_file:server.js', 'view_file:server.js'],
       }),
     });
-    $('budgetSimOutput').textContent = JSON.stringify(await resp.json(), null, 2);
+    const res = await resp.json();
+    $('budgetSimOutput').textContent = JSON.stringify(res, null, 2);
   });
 
   $('gatewayForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const selectedSlug = $('gwProject').value || 'default-workspace';
+    const proj = state.projects.find((p) => p.id === $('gwProject').value) || null;
     const checked = validateClientPromptInput($('gwPrompt').value);
     if (!checked.ok) {
       $('gwOutput').textContent = `[BLOCKED] ${checked.error}`;
       showToast(checked.error, true);
       return;
     }
+    const prompt = checked.text;
 
-    const headers = { 'Content-Type': 'application/json' };
-    const key = $('gwApiKey').value.trim();
-    if (key) headers['x-provider-api-key'] = key;
+    $('gwSendBtn').disabled = true;
+    $('gwSendBtn').textContent = 'Dispatching...';
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      const apiKey = $('gwApiKey').value.trim();
+      if (apiKey) headers['x-provider-api-key'] = apiKey;
 
-    const resp = await fetch('/api/gateway/chat', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        projectSlug: selectedSlug,
-        provider: $('gwProvider').value,
-        model: $('gwModel').value,
-        prompt: checked.text,
-        commandType: $('gwCommandType').value,
-        boosterPreset: $('gwPreset').value,
-      }),
-    });
-    const res = await resp.json();
-    if (!resp.ok) {
-      $('gwOutput').textContent = `[BLOCKED] ${res.error || res.reason || 'Request rejected'}`;
-      showToast(res.error || 'Request blocked', true);
-    } else {
-      const modeTag = res.simulated ? 'Est. Prefill' : 'Live Measured';
-      const summary = `Input: ${res.rawInputTokens} -> ${res.boostedInputTokens} (-${res.savedTokens} tk) · Latency: ${res.latencyMs} ms (${modeTag})`;
-      $('gwOutput').textContent = `${res.reply}\n\n${summary}`;
-      if (res.savedTokens > 0) {
-        state.sessionSavedTokens += Number(res.savedTokens || 0);
-        state.sessionSavedCostUsd += Number(res.savedCostUsd || 0);
-        state.sessionStack.unshift({
-          id: `gw_${Date.now()}`,
-          title: checked.text.replace(/\s+/g, ' ').slice(0, 72),
-          provider: res.provider,
-          model: res.model,
-          activeModes: getEnabledModeNames(),
-          rawTokens: res.rawInputTokens,
-          boostedTokens: res.boostedInputTokens,
-          savedTokens: res.savedTokens,
-          reductionPct: res.boostResult?.compressionPct || 0,
-          latencyBeforeMs: Number(res.latencyMs || 0) + Number(res.estimatedTimeSavedMs || 0),
-          latencyAfterMs: Number(res.latencyMs || 0),
-          latencyMode: res.simulated ? 'estimated' : 'live_measured',
-          createdAt: new Date().toISOString(),
-        });
+      const resp = await fetch('/api/gateway/chat', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          provider: $('gwProvider').value,
+          model: $('gwModel').value,
+          prompt,
+          boosterPreset: $('gwPreset').value,
+          budget: proj
+            ? {
+                usedTokens: proj.usedTokens,
+                tokenBudget: proj.tokenBudget,
+                commandLimit: proj.commandLimit,
+                warnThresholdPct: proj.warnThresholdPct,
+                enforcementMode: proj.enforcementMode,
+              }
+            : null,
+        }),
+      });
+      const res = await resp.json();
+      if (!resp.ok || res.blocked) {
+        $('gwOutput').textContent = `[BLOCKED]\n${res.error || res.reason || 'Request rejected'}`;
+        showToast(res.error || res.reason || 'Request blocked', true);
+      } else {
+        $('gwOutput').textContent = [
+          res.reply,
+          '',
+          '--- Token Manager Telemetry ---',
+          `Provider: ${res.provider}/${res.model} (${res.simulated ? 'Dry-Run · Est. Prefill' : 'Live API · Measured'})`,
+          `Input Tokens: ${res.rawInputTokens} -> ${res.boostedInputTokens} (-${res.savedTokens} saved, -${res.boostResult.compressionPct}%)`,
+          `Output: ${res.outputTokens} tk | KV-Cache: ${res.cacheHitTokens} tk | Latency: ${res.latencyMs} ms | Net Cost: ${fmtUsd(res.costUsd)}`,
+        ].join('\n');
+
+        if (res.savedTokens > 0) {
+          state.sessionSavedTokens += Number(res.savedTokens || 0);
+          state.sessionSavedCostUsd += Number(res.savedCostUsd || 0);
+          state.sessionStack.unshift({
+            id: `gw_${Date.now()}`,
+            title: prompt.replace(/\s+/g, ' ').slice(0, 72),
+            provider: res.provider,
+            model: res.model,
+            activeModes: getEnabledModeNames(),
+            rawTokens: res.rawInputTokens,
+            boostedTokens: res.boostedInputTokens,
+            savedTokens: res.savedTokens,
+            reductionPct: res.boostResult?.compressionPct || 0,
+            latencyBeforeMs: Number(res.latencyMs || 0) + Number(res.estimatedTimeSavedMs || 0),
+            latencyAfterMs: Number(res.latencyMs || 0),
+            latencyMode: res.simulated ? 'estimated' : 'live_measured',
+            createdAt: new Date().toISOString(),
+          });
+        }
+        await syncFromServerTelemetry();
       }
-      await syncFromServerTelemetry();
+
+      if (state.user && resp.ok) {
+        await recordUsageLogDoc(
+          {
+            projectId: proj && !proj.isDemo ? proj.id : 'general',
+            projectName: proj && !proj.isDemo ? proj.name : 'General',
+            commandTitle: prompt.replace(/\s+/g, ' ').slice(0, 110),
+            commandType: $('gwCommandType').value,
+            provider: res.provider || $('gwProvider').value,
+            model: res.model || $('gwModel').value,
+            rawInputTokens: res.rawInputTokens || 0,
+            boostedInputTokens: res.boostedInputTokens || 0,
+            outputTokens: res.outputTokens || 0,
+            savedTokens: res.savedTokens || 0,
+            cacheHitTokens: res.cacheHitTokens || 0,
+            boosterPreset: res.boosterPreset || $('gwPreset').value,
+            techniquesApplied: res.techniquesApplied || [],
+            costUsd: res.costUsd || 0,
+            savedCostUsd: res.savedCostUsd || 0,
+            latencyMs: res.latencyMs || 0,
+            estimatedTimeSavedMs: res.estimatedTimeSavedMs || 0,
+            status: res.status || 'completed',
+          },
+          proj
+        );
+        showToast('Usage telemetry logged to dashboard');
+      } else if (resp.ok) {
+        showToast('Dry-run complete · Sign in with Google to save logs');
+      }
+    } catch (err) {
+      $('gwOutput').textContent = `Error: ${err.message}`;
+      showToast(`Gateway error: ${err.message}`, true);
+    } finally {
+      $('gwSendBtn').disabled = false;
+      $('gwSendBtn').textContent = 'Send via Gateway & Log';
     }
-    refreshLocalState();
   });
 
   $('copyPluginFileBtn').addEventListener('click', async () => {
-    const cur = state.pluginFiles.find((f) => f.key === state.activePluginFileKey);
-    if (cur) {
-      await navigator.clipboard.writeText(cur.content);
-      showToast(`Copied ${cur.key}`);
+    const current = state.pluginFiles.find((f) => f.key === state.activePluginFileKey);
+    if (!current) return;
+    try {
+      await navigator.clipboard.writeText(current.content);
+      showToast(`Copied ${current.key}`);
+    } catch {
+      showToast('Unable to copy automatically', true);
+    }
+  });
+
+  $('seedBtn').addEventListener('click', seedStarterWorkspace);
+  $('authBtn').addEventListener('click', async () => {
+    if (state.user) {
+      await signOutUser();
+      showToast('Signed out');
+    } else {
+      try {
+        await signInWithGoogle();
+      } catch (err) {
+        handleAuthError(err);
+      }
     }
   });
 
   $('boosterInput').value = DEMO_WORKBENCH_TEXT;
   $('agentCodeInput').value = SAMPLE_AGENT_CODE;
+  renderAll();
   syncCockpitUI();
   await syncFromServerTelemetry();
   runTextBoosterLab();
@@ -1331,6 +1777,50 @@ async function bootstrap() {
 
   // Poll real server & Antigravity state every 3s (zero synthetic random drift)
   setInterval(syncFromServerTelemetry, 3000);
+
+  try {
+    await initFirebaseClient();
+    subscribeAuth((user) => {
+      state.user = user;
+      state.unsubFirestore?.();
+      state.unsubFirestore = null;
+
+      if (user) {
+        hideAuthBanner();
+        $('syncStatusText').textContent = `Synced · ${user.email || 'Signed in'}`;
+        $('authBtn').textContent = 'Sign Out';
+        $('authBtn').className = 'btn btn-secondary btn-sm';
+
+        state.unsubFirestore = subscribeUserData(user, {
+          onProjects: (items) => {
+            state.projects = items;
+            $('seedBtn').classList.toggle('hidden', items.length > 0);
+            renderAll();
+          },
+          onLogs: (items) => {
+            state.logs = items;
+            renderDashboard();
+          },
+          onRuns: (items) => {
+            state.boosterRuns = items;
+            renderSavedBoosterRuns();
+          },
+          onError: (err) => showToast(`Sync error: ${err.message}`, true),
+        });
+      } else {
+        $('syncStatusText').textContent = 'Preview Mode · Sign in to sync';
+        $('authBtn').textContent = 'Sign in with Google';
+        $('authBtn').className = 'btn btn-primary btn-sm';
+        $('seedBtn').classList.add('hidden');
+        state.projects = [...DEMO_PROJECTS];
+        state.logs = [...DEMO_LOGS];
+        state.boosterRuns = [];
+        renderAll();
+      }
+    });
+  } catch (err) {
+    console.warn('Auth initialization skipped:', err);
+  }
 }
 
 bootstrap();

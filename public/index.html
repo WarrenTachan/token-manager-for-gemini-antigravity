@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Token Manager — Local-First AI Token Cockpit</title>
+  <title>Token Manager — AI Token Cockpit &amp; Dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -14,6 +14,7 @@
 </head>
 <body>
   <div class="app-shell">
+    <!-- Unified Top Bar -->
     <header class="topbar">
       <div class="brand">
         <div id="topLogoWrap" class="brand-logo">
@@ -36,21 +37,26 @@
               <span id="topStatusLabel">Standby</span>
             </span>
           </div>
-          <div class="brand-sub">Local-First · MIT Open-Source · Gemini · ChatGPT · Claude · DeepSeek</div>
+          <div class="brand-sub">AI Token Cockpit &amp; Multi-Provider Optimizer · Gemini · ChatGPT · Claude · DeepSeek</div>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <span class="badge badge-emerald" style="padding:5px 10px;">Local-First · No Middleware</span>
         <button id="viewModeToggleBtn" class="btn btn-secondary btn-sm">Dashboard</button>
         <button id="ghostHudToggleBtn" class="btn btn-secondary btn-sm">Ghost HUD</button>
-        <button id="openShareCardBtn" class="btn btn-primary btn-sm">Share Savings</button>
+        <button id="openShareCardBtn" class="btn btn-secondary btn-sm">Share Savings</button>
+        <button id="seedBtn" class="btn btn-secondary btn-sm hidden">+ Seed Demo</button>
+        <button id="authBtn" class="btn btn-primary btn-sm">Sign in with Google</button>
       </div>
     </header>
 
-    <!-- MODE A: CLEAN PHONE-CLEANER MINI CONSOLE + BLURRED PRO PREVIEW -->
+    <!-- Optional Auth / Embedded Fallback Banner -->
+    <div id="authNoticeBanner" class="banner banner-info hidden"></div>
+
+    <!-- ================= MODE A: CLEAN PHONE-CLEANER MINI CONSOLE + BLURRED PRO PREVIEW ================= -->
     <main id="consoleStage" class="console-stage">
       <div id="consoleCard" class="console-card">
+        <!-- Real-Time Telemetry Bar + AI Model Connection Control (replaces Burst Load) -->
         <div id="liveBar" class="live-telemetry-bar">
           <div class="live-metrics-group num-metric">
             <span style="display:inline-flex;align-items:center;gap:6px;font-weight:700;">
@@ -77,6 +83,7 @@
           </div>
         </div>
 
+        <!-- Car-Speedometer Gauge (Starts at 0% until a real AI request runs) -->
         <div class="gauge-wrap">
           <svg width="280" height="166" viewBox="0 0 280 166" style="max-width:100%;overflow:visible;">
             <defs>
@@ -109,6 +116,7 @@
 
             <path d="M 38 132 A 102 102 0 0 1 242 132" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="14" stroke-linecap="round" />
 
+            <!-- Speedometer Ticks -->
             <g stroke="rgba(148,163,184,0.36)" stroke-width="1.5" stroke-linecap="round">
               <line x1="25" y1="132" x2="31" y2="132" />
               <line x1="40" y1="74" x2="46" y2="78" />
@@ -137,6 +145,7 @@
           </svg>
         </div>
 
+        <!-- 3 Independent Multi-Select Boost Mode Toggles (Synced with Antigravity) -->
         <div class="boost-grid-3">
           <button id="btnTextBoost" data-mode="text" type="button" class="boost-tile" aria-pressed="false">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -163,10 +172,12 @@
           </button>
         </div>
 
+        <!-- Live Synced Mode & >10K Red Alert Status Line -->
         <div id="consoleStatusLine" class="console-status-line">
           Synced with Antigravity · Idle at 0 tokens (turns RED above 10,000 tokens).
         </div>
 
+        <!-- Latency Comparison Bar (Live Measured vs Est. Prefill) -->
         <div class="latency-panel">
           <div class="latency-head">
             <span style="display:inline-flex;align-items:center;gap:6px;">
@@ -191,15 +202,27 @@
           </div>
         </div>
 
+        <!-- Session Total Saved (Starts at 0 on page load) + View Stack History Button -->
         <div class="session-saved-bar">
           <div class="num-metric" style="color:var(--text-secondary);">
             Total Saved (Session):
             <strong id="consoleTotalSaved" style="color:var(--emerald);">0 tk ($0.00)</strong>
           </div>
-          <button id="viewStackBtn" type="button" class="btn btn-secondary btn-sm">View Stack (0)</button>
+          <button id="viewStackBtn" type="button" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="stackDrawer">View Stack (0)</button>
+        </div>
+
+        <!-- Slide-down stack tray: opens under the bar, collapses on outside click -->
+        <div id="stackDrawer" class="stack-drawer" aria-hidden="true">
+          <div class="stack-drawer-inner">
+            <div id="stackModalSummary" class="num-metric stack-drawer-summary">
+              Session Saved: <strong>0 tk ($0.00)</strong> · 0 requests in this session
+            </div>
+            <div id="stackHistoryList" class="stack-list"></div>
+          </div>
         </div>
       </div>
 
+      <!-- Live Console Telemetry & Savings (Moved from Dashboard) -->
       <section class="console-telemetry-section" aria-label="Telemetry and Savings">
         <div class="console-telemetry-head">
           <span class="console-telemetry-title">Telemetry &amp; Savings</span>
@@ -229,6 +252,7 @@
         </div>
       </section>
 
+      <!-- Faint / Blurred Full Dashboard Preview (Pro Plan & Above) -->
       <section class="pro-preview-section" aria-label="Full Dashboard Pro Feature Preview">
         <div class="pro-preview-blur" aria-hidden="true">
           <div class="kpi-grid" style="margin-bottom:14px;">
@@ -291,6 +315,7 @@
           </div>
         </div>
 
+        <!-- Crisp English Pro Overlay -->
         <div class="pro-preview-overlay">
           <div class="pro-overlay-card">
             <div class="pro-tier-badge">Pro Plan &amp; Above</div>
@@ -312,12 +337,12 @@
       </section>
     </main>
 
-    <!-- MODE B: FULL 4-TAB LOCAL DASHBOARD -->
+    <!-- ================= MODE B: FULL 4-TAB DASHBOARD ================= -->
     <section id="dashboardStage" class="dashboard-stage hidden">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <button id="backToConsoleBtn" class="btn btn-secondary btn-sm">← Mini Console</button>
-          <span style="font-size:12.5px;color:var(--text-secondary);">Local Ledger (~/.token-manager/state.json) · Synced with Hooks &amp; MCP</span>
+          <span id="syncStatusText" style="font-size:12.5px;color:var(--text-secondary);">Preview Mode · Sign in to sync</span>
         </div>
         <div id="dashLivePill" class="status-pill num-metric">
           <span id="dashLiveLed" class="led led-pulse" style="background:var(--emerald);color:var(--emerald);"></span>
@@ -344,6 +369,7 @@
         </button>
       </nav>
 
+      <!-- TAB 1: TELEMETRY -->
       <div id="tab-telemetry" class="tab-panel active">
         <div class="kpi-grid">
           <div class="kpi-card" style="--kpi-accent:var(--cyan);">
@@ -354,7 +380,7 @@
           <div class="kpi-card" style="--kpi-accent:var(--emerald);">
             <div class="kpi-label">Tokens Saved by Booster</div>
             <div class="kpi-value num-display" id="kpiSavedTokens" style="color:var(--emerald);">0</div>
-            <div class="kpi-meta" id="kpiSavedPct">Average <strong>0%</strong> saved</div>
+            <div class="kpi-meta" id="kpiSavedPct">Average <strong>0%</strong> reduction</div>
           </div>
           <div class="kpi-card" style="--kpi-accent:var(--indigo);">
             <div class="kpi-label">Net Spend / Saved</div>
@@ -373,7 +399,7 @@
             <div class="card-header">
               <div>
                 <div class="card-title">Per-Project Token Budget Status</div>
-                <div class="card-sub">Shared locally across Dashboard, Antigravity Hooks &amp; MCP Server</div>
+                <div class="card-sub">Track consumption against hard limits and auto-boost thresholds</div>
               </div>
               <button class="btn btn-secondary btn-sm" id="jumpToBudgetBtn">+ Set Budget</button>
             </div>
@@ -395,7 +421,7 @@
           <div class="card-header">
             <div>
               <div class="card-title">Per-Command Usage Ledger</div>
-              <div class="card-sub">Raw vs boosted input tokens, KV-cache hits, and estimated USD savings</div>
+              <div class="card-sub">Raw vs boosted input tokens, KV-cache hits, and real USD savings per task</div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <select id="filterProject" style="width:auto;min-width:155px;">
@@ -429,18 +455,20 @@
         </div>
       </div>
 
+      <!-- TAB 2: BUDGETS & CIRCUIT BREAKER -->
       <div id="tab-budgets" class="tab-panel">
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
               <div>
-                <div class="card-title" id="budgetFormTitle">Create / Edit Local Project Budget</div>
-                <div class="card-sub">Enforced directly by Antigravity PreInvocation &amp; PreToolUse hooks</div>
+                <div class="card-title" id="budgetFormTitle">Create / Edit Project Token Budget</div>
+                <div class="card-sub">Enforce project caps, per-command limits, and auto-boost policies</div>
               </div>
               <button id="resetBudgetFormBtn" class="btn btn-secondary btn-sm hidden">Cancel Edit</button>
             </div>
 
             <form id="budgetForm" class="form-grid">
+              <input type="hidden" id="editProjectId" />
               <div class="field">
                 <label for="projName">Project Name</label>
                 <input id="projName" type="text" placeholder="e.g. Core Coding Agent" required maxlength="80" />
@@ -466,15 +494,15 @@
                 <select id="projEnforcement">
                   <option value="auto_boost">Auto-Boost (Escalate compression at threshold)</option>
                   <option value="hard_stop">Hard Stop (Block calls over limit)</option>
-                  <option value="warn">Warn Only</option>
+                  <option value="warn">Warn Only (Alert and continue)</option>
                 </select>
               </div>
               <div class="field">
                 <label for="projBooster">Default Booster Preset</label>
                 <select id="projBooster">
-                  <option value="turbo">Turbo Telegraphic</option>
-                  <option value="balanced">Balanced</option>
-                  <option value="ultra_a2a">Ultra @A2A/1</option>
+                  <option value="turbo">Turbo Telegraphic (-35% to -55%)</option>
+                  <option value="balanced">Balanced (-15% to -35%)</option>
+                  <option value="ultra_a2a">Ultra @A2A Symbolic (-50% to -70%)</option>
                   <option value="off">Off</option>
                 </select>
               </div>
@@ -496,7 +524,7 @@
                 <input id="projDesc" type="text" placeholder="Short description of agent workload" maxlength="300" />
               </div>
               <div class="field full" style="flex-direction:row;justify-content:flex-end;">
-                <button type="submit" class="btn btn-primary">Save Local Budget</button>
+                <button type="submit" class="btn btn-primary" id="saveBudgetBtn">Save Project Budget</button>
               </div>
             </form>
           </div>
@@ -505,7 +533,7 @@
             <div class="card-header">
               <div>
                 <div class="card-title">Budget &amp; Runaway Loop Circuit Breaker Simulator</div>
-                <div class="card-sub">Inspect real hook enforcement &amp; >10K Red Alert decisions</div>
+                <div class="card-sub">Test PreInvocation &amp; PreToolUse hook decisions before deploying to agents</div>
               </div>
             </div>
 
@@ -530,20 +558,21 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <div class="card-title">Configured Local Projects</div>
-              <div class="card-sub">Stored locally in ~/.token-manager/state.json</div>
+              <div class="card-title">Configured Projects</div>
+              <div class="card-sub">Edit limits or switch enforcement policies anytime</div>
             </div>
           </div>
           <div id="budgetProjectsManager"></div>
         </div>
       </div>
 
+      <!-- TAB 3: BOOSTER WORKBENCH (TEXT | AGENT CODE | MEDIA) -->
       <div id="tab-workbench" class="tab-panel">
         <div class="card" style="margin-bottom:18px;">
           <div class="card-header">
             <div>
               <div class="card-title">Live Booster Workbench</div>
-              <div class="card-sub">Local deterministic engines: Text Boost, Agent Code Distiller, and Media Pre-Sampler</div>
+              <div class="card-sub">Test all 3 real engines: 5-Stage Text Booster, Agent Code Distiller, and Media Pre-Sampler</div>
             </div>
             <div class="pill-group" id="workbenchModePills">
               <button class="pill-btn active" data-wb="text">Text Boost (5-Stage)</button>
@@ -552,6 +581,7 @@
             </div>
           </div>
 
+          <!-- Sub-panel 3A: Text Boost -->
           <div id="wb-text">
             <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
               <div class="pill-group" id="boosterPresetPills">
@@ -617,6 +647,7 @@
             </div>
           </div>
 
+          <!-- Sub-panel 3B: Real Agent Code Distiller -->
           <div id="wb-agent" class="hidden">
             <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
               <div class="pill-group" id="agentActionPills">
@@ -638,6 +669,7 @@
             <div id="agentBoostSummary" class="banner banner-success" style="margin-bottom:0;">Ready to distill source code while preserving exports, types, and signatures.</div>
           </div>
 
+          <!-- Sub-panel 3C: Media Boost -->
           <div id="wb-media" class="hidden">
             <div class="form-grid" style="margin-bottom:12px;">
               <div class="field">
@@ -668,27 +700,28 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <div class="card-title">Saved Local Benchmarks</div>
-              <div class="card-sub">Stored locally in ~/.token-manager/state.json</div>
+              <div class="card-title">Saved Booster Benchmarks</div>
+              <div class="card-sub">Historical compression runs synced to your account</div>
             </div>
           </div>
           <div id="savedBoosterRunsList"></div>
         </div>
       </div>
 
+      <!-- TAB 4: AI GATEWAY & ANTIGRAVITY PLUGIN -->
       <div id="tab-gateway" class="tab-panel">
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
               <div>
-                <div class="card-title">Local Multi-AI Gateway</div>
-                <div class="card-sub">Send boosted requests directly from your machine to Gemini, ChatGPT, Claude, or DeepSeek</div>
+                <div class="card-title">Multi-AI Gateway (Gemini · ChatGPT · Claude · DeepSeek)</div>
+                <div class="card-sub">Route live requests through Token Booster + Budget Guardrail (or test in Dry-Run mode)</div>
               </div>
             </div>
 
             <form id="gatewayForm" class="form-grid">
               <div class="field">
-                <label for="gwProject">Project</label>
+                <label for="gwProject">Project (Budget &amp; Logging)</label>
                 <select id="gwProject"></select>
               </div>
               <div class="field">
@@ -723,7 +756,7 @@
                 </select>
               </div>
               <div class="field">
-                <label for="gwApiKey">API Key (Optional · Never stored)</label>
+                <label for="gwApiKey">API Key (Optional · In-memory only, never stored)</label>
                 <input id="gwApiKey" type="password" placeholder="Leave blank for Dry-Run simulator" autocomplete="off" />
               </div>
               <div class="field full">
@@ -731,13 +764,13 @@
                 <textarea id="gwPrompt" style="min-height:105px;">Could you please help me carefully analyze the authentication middleware in /src/api/auth.ts and ensure that token validation handles expired sessions cleanly without adding latency?</textarea>
               </div>
               <div class="field full" style="flex-direction:row;justify-content:flex-end;">
-                <button type="submit" class="btn btn-primary" id="gwSendBtn">Send via Local Gateway</button>
+                <button type="submit" class="btn btn-primary" id="gwSendBtn">Send via Gateway &amp; Log</button>
               </div>
             </form>
 
             <div style="margin-top:14px;">
               <div style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:6px;">Gateway Response</div>
-              <div id="gwOutput" class="code-box" style="min-height:125px;">Ready to route local requests across Gemini, ChatGPT, Claude, and DeepSeek...</div>
+              <div id="gwOutput" class="code-box" style="min-height:125px;">Ready to route requests across Gemini, ChatGPT, Claude, and DeepSeek...</div>
             </div>
           </div>
 
@@ -745,14 +778,14 @@
             <div class="card-header">
               <div>
                 <div class="card-title">Antigravity Plugin Bundle (`.agents/plugins/token-manager/`)</div>
-                <div class="card-sub">Drop-in Hooks, 8-Tool MCP Server, Agent Rules &amp; Skill</div>
+                <div class="card-sub">Drop-in Hooks, 8-Tool MCP Server, Agent Rules, and Skill</div>
               </div>
               <button id="copyPluginFileBtn" class="btn btn-secondary btn-sm">Copy File</button>
             </div>
 
             <div class="banner banner-success" style="margin-bottom:12px;">
               <div>
-                <strong>Local OpenAI-Compatible Proxy:</strong>
+                <strong>OpenAI-Compatible Proxy:</strong>
                 <span class="mono" id="proxyEndpointLabel">/v1/chat/completions</span>
                 <div style="opacity:0.85;margin-top:2px;">Pass <span class="mono">model: "deepseek/deepseek-chat"</span> or <span class="mono">"gemini/gemini-2.5-flash"</span> with header <span class="mono">X-TM-Booster: turbo</span>.</div>
               </div>
@@ -766,7 +799,7 @@
     </section>
   </div>
 
-  <!-- FLOATING TRANSPARENT GHOST HUD -->
+  <!-- ================= FLOATING TRANSPARENT GHOST HUD ================= -->
   <div id="ghostHudDock" class="ghost-hud-dock hidden">
     <div id="ghostPill" class="ghost-pill">
       <span id="ghostLed" class="led" style="background:var(--emerald);color:var(--emerald);"></span>
@@ -782,26 +815,7 @@
     </div>
   </div>
 
-  <!-- SAVED TOKEN STACK HISTORY MODAL -->
-  <div id="stackModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal-box" style="max-width:560px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-        <div>
-          <div style="font-weight:800;font-size:15px;">Saved Token Request Stack</div>
-          <div style="font-size:12px;color:var(--text-secondary);">Session counter resets to 0 on page reload · Recent history preserved below</div>
-        </div>
-        <button id="closeStackModalBtn" class="btn btn-secondary btn-sm">Close</button>
-      </div>
-
-      <div id="stackModalSummary" class="num-metric" style="margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.28);font-size:12.5px;">
-        Session Saved: <strong>0 tk ($0.00)</strong> · 0 requests in this session
-      </div>
-
-      <div id="stackHistoryList" class="stack-list"></div>
-    </div>
-  </div>
-
-  <!-- PRO PLAN FEATURES MODAL -->
+  <!-- ================= PRO PLAN FEATURES MODAL ================= -->
   <div id="proPlanModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box" style="max-width:520px;">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
@@ -810,21 +824,21 @@
       </div>
       <div style="font-weight:800;font-size:17px;margin-bottom:6px;">Unlock Full Analytics Dashboard</div>
       <p style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px;">
-        The Mini Console, Text/Media/Agent Boosters, Latency Comparison, and Antigravity Plugin remain open-source (MIT). Pro &amp; Team add managed cloud features:
+        The Mini Console, Text/Media/Agent Boosters, Latency Comparison, and Antigravity Plugin remain free forever. Upgrade to Pro or Team for full organizational analytics:
       </p>
       <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;margin-bottom:16px;">
-        <div class="stack-item"><strong>Free Local (MIT):</strong> Mini Console, 3 Boost Modes, Live Sync, Latency Bar, Session Stack &amp; 9-Tool MCP Server.</div>
-        <div class="stack-item" style="border-color:rgba(6,182,212,0.4);"><strong>Pro ($9/mo):</strong> Full Analytics Dashboard, Unlimited Cloud Budgets, Hard-Stop Guardrails &amp; Cross-Device Sync.</div>
+        <div class="stack-item"><strong>Free ($0/mo):</strong> Mini Console, 3 Boost Modes, Live Antigravity Sync, Latency Bar, Session Stack &amp; 9-Tool MCP Server.</div>
+        <div class="stack-item" style="border-color:rgba(6,182,212,0.4);"><strong>Pro ($9/mo):</strong> Full 4-Tab Analytics Dashboard, Unlimited Project Budgets, Hard-Stop Guardrails, Cloud Sync &amp; CSV/JSON Export.</div>
         <div class="stack-item"><strong>Team ($29/seat/mo):</strong> Org-wide Token Caps, Shared Prompt Cache Policies, Audit Logs &amp; SSO.</div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
-        <button id="proTryDemoBtn" type="button" class="btn btn-secondary btn-sm">Open Local Workbench</button>
+        <button id="proTryDemoBtn" type="button" class="btn btn-secondary btn-sm">Preview Dashboard Demo</button>
         <button id="proDoneBtn" type="button" class="btn btn-primary btn-sm">Got It</button>
       </div>
     </div>
   </div>
 
-  <!-- SHAREABLE WEEKLY SAVINGS CARD MODAL -->
+  <!-- ================= SHAREABLE WEEKLY SAVINGS CARD MODAL ================= -->
   <div id="shareModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box">
       <div style="display:flex;align-items:center;justify-content:space-between;">
@@ -840,11 +854,11 @@
         <div style="font-size:12px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;">This Session I Saved</div>
         <div id="shareCardPct" class="num-display" style="font-size:44px;font-weight:800;color:var(--emerald);line-height:1.1;margin:4px 0;">0%</div>
         <div id="shareCardDetail" class="num-metric" style="font-size:14px;font-weight:600;color:var(--text-primary);margin-bottom:14px;">
-          0 tokens ($0.00 saved) across Gemini, ChatGPT, Claude &amp; DeepSeek
+          0 tokens ($0.00 saved) across Gemini, Claude &amp; DeepSeek
         </div>
         <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-secondary);padding-top:10px;border-top:1px solid rgba(148,163,184,0.18);">
           <span>Text · Media · Agent Boost</span>
-          <span>github.com/WarrenTachan/token-manager-plugin</span>
+          <span>Live Antigravity Cockpit</span>
         </div>
       </div>
 
