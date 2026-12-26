@@ -138,10 +138,71 @@ export function evaluateWorkloadWithModes({
     latencyAfterMs,
     latencySavedMs,
     latencySavedPct,
+    latencyMode: rawTokens > 0 ? 'estimated' : 'idle',
     costUsd: boostedCost.totalUsd,
     savedCostUsd,
     activeModes: buildActiveModesList(modes),
   };
+}
+
+/**
+ * Records a real Gateway (/api/gateway/chat) or OpenAI Proxy (/v1/chat/completions)
+ * call into liveSession with exact token counts and live wall-clock measured latency
+ * (or clearly marked 'estimated' in Dry-Run mode when no API key is provided).
+ */
+export function recordGatewayTelemetry(state, { title = 'AI Gateway Call', result }) {
+  if (!result || typeof result !== 'object') return null;
+  const live = state.liveSession;
+  const rawTokens = Math.max(0, Math.round(Number(result.rawInputTokens || 0)));
+  const boostedTokens = Math.max(0, Math.round(Number(result.boostedInputTokens || 0)));
+  const savedTokens = Math.max(0, rawTokens - boostedTokens);
+  const reductionPct = rawTokens > 0 ? Number(((savedTokens / rawTokens) * 100).toFixed(1)) : 0;
+
+  const isLiveMeasured = result.simulated === false;
+  const measuredAfterMs = Math.max(0, Math.round(Number(result.latencyMs || 0)));
+  const savedMs = Math.max(0, Math.round(Number(result.estimatedTimeSavedMs || 0)));
+  const baselineBeforeMs = measuredAfterMs + savedMs;
+
+  const modes = {
+    text: Boolean(live.textBoostEnabled),
+    media: Boolean(live.mediaBoostEnabled),
+    agent: Boolean(live.agentBoostEnabled),
+  };
+  const activeModes = buildActiveModesList(modes);
+
+  live.activeAgents = Math.max(1, Number(live.activeAgents || 0));
+  live.rawRequestTokens = rawTokens;
+  live.boostedRequestTokens = boostedTokens;
+  live.liveTokens = boostedTokens;
+  live.lastReductionPct = reductionPct;
+  live.latencyBeforeMs = baselineBeforeMs;
+  live.latencyAfterMs = measuredAfterMs;
+  live.latencyMode = isLiveMeasured ? 'live_measured' : 'estimated';
+  live.connectedProvider = result.provider || live.connectedProvider;
+  live.connectedModel = result.model || live.connectedModel;
+  live.updatedAt = new Date().toISOString();
+
+  const stackEntry = {
+    id: `stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    title: String(title || 'AI Gateway Call').replace(/\s+/g, ' ').trim().slice(0, 72),
+    provider: result.provider || 'gemini',
+    model: result.model || 'gemini-2.5-flash',
+    activeModes,
+    rawTokens,
+    boostedTokens,
+    savedTokens,
+    reductionPct,
+    savedCostUsd: Number(result.savedCostUsd || 0),
+    latencyBeforeMs: baselineBeforeMs,
+    latencyAfterMs: measuredAfterMs,
+    latencyMode: live.latencyMode,
+    createdAt: live.updatedAt,
+  };
+
+  live.requestStack = Array.isArray(live.requestStack) ? live.requestStack : [];
+  live.requestStack.unshift(stackEntry);
+  if (live.requestStack.length > 50) live.requestStack.length = 50;
+  return stackEntry;
 }
 
 export function buildLiveTelemetryPayload(state) {
@@ -153,7 +214,13 @@ export function buildLiveTelemetryPayload(state) {
   };
   const activeModes = buildActiveModesList(modes);
   const liveTokens = Math.max(0, Math.round(Number(live.liveTokens || 0)));
+  const rawRequestTokens = Math.max(0, Math.round(Number(live.rawRequestTokens || 0)));
   const activeAgents = Math.max(0, Math.round(Number(live.activeAgents || 0)));
+  const exactReductionPct =
+    rawRequestTokens > 0
+      ? Number(((Math.max(0, rawRequestTokens - liveTokens) / rawRequestTokens) * 100).toFixed(1))
+      : 0;
+
   const telemetry = evaluateAgentTelemetry({
     activeAgents,
     liveTokens,
@@ -164,6 +231,9 @@ export function buildLiveTelemetryPayload(state) {
   const providerId = live.connectedProvider || 'gemini';
   const modelId = live.connectedModel || 'gemini-2.5-flash';
   const { provider, model } = getModelSpec(providerId, modelId);
+
+  const latencyBeforeMs = Math.max(0, Math.round(Number(live.latencyBeforeMs || 0)));
+  const latencyAfterMs = Math.max(0, Math.round(Number(live.latencyAfterMs || 0)));
 
   return {
     ...telemetry,
@@ -177,14 +247,15 @@ export function buildLiveTelemetryPayload(state) {
     connectedModel: model.id,
     connectedModelName: model.name,
     isConnected: live.isConnected !== false,
-    rawRequestTokens: Number(live.rawRequestTokens || 0),
-    boostedRequestTokens: Number(live.boostedRequestTokens || 0),
-    lastReductionPct: Number(live.lastReductionPct || 0),
-    latencyBeforeMs: Number(live.latencyBeforeMs || 0),
-    latencyAfterMs: Number(live.latencyAfterMs || 0),
-    latencySavedMs: Math.max(0, Number(live.latencyBeforeMs || 0) - Number(live.latencyAfterMs || 0)),
+    rawRequestTokens,
+    boostedRequestTokens: liveTokens,
+    lastReductionPct: exactReductionPct,
+    latencyBeforeMs,
+    latencyAfterMs,
+    latencySavedMs: Math.max(0, latencyBeforeMs - latencyAfterMs),
+    latencyMode: latencyBeforeMs === 0 ? 'idle' : live.latencyMode || 'estimated',
     codeTokensSaved: Number(live.codeTokensSaved || 0),
-    hasActiveWorkload: Boolean(live.activeWorkload),
+    hasActiveWorkload: rawRequestTokens > 0 || Boolean(live.activeWorkload),
     requestStack: Array.isArray(live.requestStack) ? live.requestStack.slice(0, 50) : [],
     syncSource: live.syncSource || 'antigravity',
     updatedAt: live.updatedAt || new Date().toISOString(),

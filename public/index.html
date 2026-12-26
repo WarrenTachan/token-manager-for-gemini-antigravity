@@ -136,27 +136,9 @@
             </g>
 
             <text id="gaugePct" x="140" y="108" text-anchor="middle" font-size="42" font-weight="800" fill="#f1f5f9" class="num-display">0%</text>
-            <text id="gaugeSub" x="140" y="131" text-anchor="middle" font-size="12" font-weight="600" fill="#94a3b8" letter-spacing="0.02em">Idle · Generate a request to measure</text>
+            <text id="gaugeSub" x="140" y="131" text-anchor="middle" font-size="12" font-weight="600" fill="#94a3b8" letter-spacing="0.02em">Idle · Awaiting AI activity</text>
           </svg>
         </div>
-
-        <form id="consoleRequestForm" class="console-runner">
-          <div class="runner-input-row">
-            <input
-              id="consolePromptInput"
-              type="text"
-              class="runner-input"
-              placeholder="Enter an AI prompt or select a workload preset below..."
-              autocomplete="off"
-            />
-            <button id="consoleGenerateBtn" type="submit" class="btn btn-primary btn-sm">Generate</button>
-          </div>
-          <div class="runner-chips" id="runnerWorkloadChips">
-            <button type="button" class="runner-chip active" data-workload="text">Text Prompt</button>
-            <button type="button" class="runner-chip" data-workload="media">Video / Media Job</button>
-            <button type="button" class="runner-chip" data-workload="agent">Multi-Agent + Media (&gt;10K)</button>
-          </div>
-        </form>
 
         <div class="boost-grid-3">
           <button id="btnTextBoost" data-mode="text" type="button" class="boost-tile" aria-pressed="false">
@@ -190,8 +172,11 @@
 
         <div class="latency-panel">
           <div class="latency-head">
-            <span class="latency-title">Latency Comparison (No Boost vs Boosted)</span>
-            <span id="latencyDeltaBadge" class="latency-delta-badge idle num-metric">Idle · 0 ms</span>
+            <span style="display:inline-flex;align-items:center;gap:6px;">
+              <span class="latency-title">Latency Comparison</span>
+              <span id="latencySourcePill" class="latency-delta-badge idle" style="font-size:10px;padding:1px 7px;">Idle</span>
+            </span>
+            <span id="latencyDeltaBadge" class="latency-delta-badge idle num-metric">0 ms</span>
           </div>
           <div class="latency-row num-metric">
             <span class="latency-label">No Boost</span>

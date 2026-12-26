@@ -54,6 +54,7 @@ function defaultState() {
       lastReductionPct: 0,
       latencyBeforeMs: 0,
       latencyAfterMs: 0,
+      latencyMode: 'idle',
       textBoostEnabled: true,
       mediaBoostEnabled: true,
       agentBoostEnabled: true,

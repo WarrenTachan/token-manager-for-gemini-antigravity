@@ -103,36 +103,6 @@ const CONSOLE_MODES = {
   },
 };
 
-const WORKLOAD_PRESETS = {
-  text: {
-    prompt: [
-      'Hello! Could you please help me carefully analyze the checkout API latency and session expiration middleware in /src/api/auth.ts?',
-      'It is very important to note that we need to review every database query, caching header, and retry loop in detail.',
-      'Basically, please summarize the root cause and recommend concrete indexing and KV-cache improvements. Thank you very much!',
-    ].join('\n'),
-    mediaType: 'none',
-    codeSnippet: '',
-  },
-  media: {
-    prompt: 'Create a cinematic studio product launch showcase video with crisp lighting, smooth camera orbit, and clean minimalist typography.',
-    mediaType: 'video',
-    resolution: '1080p',
-    durationSec: 8,
-    codeSnippet: '',
-  },
-  agent: {
-    prompt: [
-      'Hello team! Please inspect the multi-agent service module and video preview pipeline across our workspace files.',
-      'Basically, we want to understand why token usage exceeded 10,000 tokens during code review and media storyboard generation.',
-      'Please summarize exported symbols, error handlers, and frame-sampling savings without losing critical paths.',
-    ].join('\n'),
-    mediaType: 'video',
-    resolution: '1080p',
-    durationSec: 12,
-    codeSnippet: [SAMPLE_AGENT_CODE, SAMPLE_AGENT_CODE, SAMPLE_AGENT_CODE, SAMPLE_AGENT_CODE].join('\n\n'),
-  },
-};
-
 const state = {
   view: 'console',
   ghostVisible: false,
@@ -143,13 +113,13 @@ const state = {
   lastReductionPct: 0,
   latencyBeforeMs: 0,
   latencyAfterMs: 0,
+  latencyMode: 'idle',
   connectedProvider: 'gemini',
   connectedModel: 'gemini-2.5-flash',
   connectedModelName: 'Gemini 2.5 Flash',
   isConnected: true,
   hasActiveWorkload: false,
   syncSource: 'antigravity',
-  selectedWorkload: 'text',
   sessionSavedTokens: 0,
   sessionSavedCostUsd: 0,
   sessionStack: [],
@@ -229,21 +199,31 @@ function getEnabledModeNames() {
   return out;
 }
 
+function getExactReductionPct() {
+  if (state.rawRequestTokens <= 0) return 0;
+  const saved = Math.max(0, state.rawRequestTokens - state.liveTokens);
+  return Number(((saved / state.rawRequestTokens) * 100).toFixed(1));
+}
+
+function fmtPct(val) {
+  const num = Number(val || 0);
+  if (num <= 0) return '0%';
+  return Number.isInteger(num) ? `-${num}%` : `-${num.toFixed(1)}%`;
+}
+
 function renderGauge(pctVal) {
-  const clamped = Math.max(0, Math.min(100, pctVal));
+  const clamped = Math.max(0, Math.min(100, Number(pctVal || 0)));
   const offset = ARC_LEN * (1 - clamped / 100);
   const angle = -90 + (clamped / 100) * 180;
   $('gaugeArc').style.strokeDashoffset = offset.toFixed(2);
   $('gaugeNeedle').style.transform = `rotate(${angle.toFixed(1)}deg)`;
 
-  const rounded = Math.round(clamped);
   const isRed = state.liveTokens > RED_THRESHOLD;
+  const exactDisplay = Number(clamped.toFixed(1));
   $('gaugePct').textContent = isRed
     ? `${(state.liveTokens / 1000).toFixed(1)}K`
-    : rounded > 0
-      ? `-${rounded}%`
-      : '0%';
-  $('ghostPct').textContent = isRed ? 'RED ALERT' : rounded > 0 ? `-${rounded}%` : '0%';
+    : fmtPct(exactDisplay);
+  $('ghostPct').textContent = isRed ? 'RED ALERT' : fmtPct(exactDisplay);
 }
 
 function animateGaugeTo(targetPct) {
@@ -270,21 +250,28 @@ function syncLatencyBarUI() {
   const before = Math.max(0, Math.round(state.latencyBeforeMs || 0));
   const after = Math.max(0, Math.round(state.latencyAfterMs || 0));
   const savedMs = Math.max(0, before - after);
-  const savedPct = before > 0 ? Math.round((savedMs / before) * 100) : 0;
+  const savedPct = before > 0 ? Number(((savedMs / before) * 100).toFixed(1)) : 0;
 
   $('latencyMsRaw').textContent = `${fmtNum(before)} ms`;
   $('latencyMsBoosted').textContent = `${fmtNum(after)} ms`;
 
-  if (before === 0) {
+  const srcPill = $('latencySourcePill');
+  if (before === 0 || state.latencyMode === 'idle') {
+    srcPill.textContent = 'Idle';
+    srcPill.className = 'latency-delta-badge idle';
     $('latencyBarRaw').style.width = '0%';
     $('latencyBarBoosted').style.width = '0%';
-    $('latencyDeltaBadge').textContent = 'Idle · 0 ms';
+    $('latencyDeltaBadge').textContent = '0 ms';
     $('latencyDeltaBadge').className = 'latency-delta-badge idle num-metric';
   } else {
+    const isLive = state.latencyMode === 'live_measured';
+    srcPill.textContent = isLive ? 'Live Measured' : 'Est. Prefill';
+    srcPill.className = isLive ? 'latency-delta-badge' : 'latency-delta-badge idle';
     $('latencyBarRaw').style.width = '100%';
-    $('latencyBarBoosted').style.width = `${Math.max(12, Math.round((after / before) * 100))}%`;
+    const boostedWidth = Math.max(4, Math.min(100, Number(((after / before) * 100).toFixed(1))));
+    $('latencyBarBoosted').style.width = `${boostedWidth}%`;
     if (savedMs > 0) {
-      $('latencyDeltaBadge').textContent = `-${savedPct}% faster (-${fmtNum(savedMs)} ms)`;
+      $('latencyDeltaBadge').textContent = `${fmtPct(savedPct)} faster (-${fmtNum(savedMs)} ms)`;
       $('latencyDeltaBadge').className = 'latency-delta-badge num-metric';
     } else {
       $('latencyDeltaBadge').textContent = 'No Boost Active';
@@ -294,9 +281,10 @@ function syncLatencyBarUI() {
 }
 
 function syncSessionSavedUI() {
+  const exactPct = getExactReductionPct();
   $('consoleTotalSaved').textContent = `${fmtCompact(state.sessionSavedTokens)} tk (${fmtUsd(state.sessionSavedCostUsd)})`;
   $('viewStackBtn').textContent = `View Stack (${state.sessionStack.length})`;
-  $('shareCardPct').textContent = state.lastReductionPct > 0 ? `-${Math.round(state.lastReductionPct)}%` : '0%';
+  $('shareCardPct').textContent = fmtPct(exactPct);
   $('shareCardDetail').textContent =
     `${fmtNum(state.sessionSavedTokens)} tokens (${fmtUsd(state.sessionSavedCostUsd)} saved) in this session`;
 }
@@ -305,6 +293,7 @@ function syncCockpitUI() {
   const isRed = state.liveTokens > RED_THRESHOLD;
   const enabledList = getEnabledModeNames();
   const hasModes = enabledList.length > 0;
+  const exactPct = getExactReductionPct();
   const accent = isRed ? '#f43f5e' : hasModes ? '#10b981' : '#64748b';
   const isOn = hasModes || isRed;
   const formattedLive = `${fmtNum(state.liveTokens)} tk`;
@@ -371,14 +360,14 @@ function syncCockpitUI() {
 
   if (isRed) {
     $('gaugeSub').textContent = 'OVER 10,000 TOKENS · ENABLE BOOST MODES';
-  } else if (state.hasActiveWorkload && state.lastReductionPct > 0) {
+  } else if (state.rawRequestTokens > 0 && exactPct > 0) {
     $('gaugeSub').textContent = `MEASURED REDUCTION · ${modeSummary.toUpperCase()}`;
-  } else if (state.hasActiveWorkload) {
+  } else if (state.rawRequestTokens > 0) {
     $('gaugeSub').textContent = 'UNBOOSTED LOAD · TOGGLE MODES TO CUT TOKENS';
   } else if (hasModes) {
     $('gaugeSub').textContent = `SYNCED (${modeSummary.toUpperCase()}) · IDLE AT 0 TK`;
   } else {
-    $('gaugeSub').textContent = 'Idle · Generate a request to measure';
+    $('gaugeSub').textContent = 'Idle · Awaiting AI activity';
   }
 
   const statusEl = $('consoleStatusLine');
@@ -386,10 +375,10 @@ function syncCockpitUI() {
     statusEl.textContent = `RED ALERT (>10,000 tk): Currently ${formattedLive}. Enable Text, Media, or Agent Boost to cut token burn.`;
   } else if (!state.isConnected) {
     statusEl.textContent = `${state.connectedModelName} disconnected · Click Connected toggle above to resume requests.`;
-  } else if (state.hasActiveWorkload) {
+  } else if (state.rawRequestTokens > 0) {
     const savedNow = Math.max(0, state.rawRequestTokens - state.liveTokens);
     statusEl.textContent =
-      `Synced (${state.syncSource}) · Raw ${fmtNum(state.rawRequestTokens)} tk -> Live ${formattedLive} (-${fmtNum(savedNow)} tk saved)`;
+      `Synced (${state.syncSource}) · Raw ${fmtNum(state.rawRequestTokens)} tk -> Live ${formattedLive} (-${fmtNum(savedNow)} tk · ${fmtPct(exactPct)})`;
   } else {
     statusEl.textContent = hasModes
       ? `Synced with Antigravity · Active: ${modeSummary} · Ready at 0 tokens.`
@@ -418,10 +407,8 @@ function syncCockpitUI() {
   syncSessionSavedUI();
 
   const targetAngle = isRed
-    ? Math.min(98, (state.liveTokens / 14500) * 100)
-    : state.hasActiveWorkload
-      ? state.lastReductionPct
-      : 0;
+    ? Math.min(100, (state.liveTokens / 20000) * 100)
+    : exactPct;
   animateGaugeTo(targetAngle);
 }
 
@@ -440,6 +427,7 @@ function applyServerTelemetry(data) {
   state.lastReductionPct = Number(data.lastReductionPct || 0);
   state.latencyBeforeMs = Number(data.latencyBeforeMs || 0);
   state.latencyAfterMs = Number(data.latencyAfterMs || 0);
+  state.latencyMode = data.latencyMode || (state.latencyBeforeMs > 0 ? 'estimated' : 'idle');
   if (data.connectedProvider) state.connectedProvider = data.connectedProvider;
   if (data.connectedModel) state.connectedModel = data.connectedModel;
   if (data.connectedModelName) state.connectedModelName = data.connectedModelName;
@@ -491,9 +479,10 @@ async function toggleBoostMode(mode) {
         rawTokens: prevTokens,
         boostedTokens: state.liveTokens,
         savedTokens: deltaSaved,
-        reductionPct: state.lastReductionPct,
+        reductionPct: getExactReductionPct(),
         latencyBeforeMs: state.latencyBeforeMs,
         latencyAfterMs: state.latencyAfterMs,
+        latencyMode: state.latencyMode,
         createdAt: new Date().toISOString(),
       });
       syncSessionSavedUI();
@@ -523,65 +512,6 @@ async function syncModelConnection(isConnected, provider = state.connectedProvid
     );
   } catch (err) {
     showToast(`Connection error: ${err.message}`, true);
-  }
-}
-
-async function runConsoleWorkload(e) {
-  if (e) e.preventDefault();
-  if (!state.isConnected) {
-    showToast('Connect an AI model first to generate a request.', true);
-    return;
-  }
-
-  const preset = WORKLOAD_PRESETS[state.selectedWorkload] || WORKLOAD_PRESETS.text;
-  const userText = $('consolePromptInput').value.trim();
-  const promptText = userText || preset.prompt;
-  const checked = validateClientPromptInput(promptText);
-  if (!checked.ok) {
-    showToast(checked.error, true);
-    return;
-  }
-
-  $('consoleGenerateBtn').disabled = true;
-  $('consoleGenerateBtn').textContent = 'Running...';
-  try {
-    const resp = await fetch('/api/telemetry/request', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        prompt: checked.text,
-        mediaType: preset.mediaType || 'none',
-        resolution: preset.resolution || '1080p',
-        durationSec: preset.durationSec || 8,
-        codeSnippet: preset.codeSnippet || '',
-        provider: state.connectedProvider,
-        model: state.connectedModel,
-      }),
-    });
-    const payload = await resp.json();
-    if (!resp.ok) throw new Error(payload.error || 'Request failed');
-
-    if (payload.telemetry) {
-      applyServerTelemetry(payload.telemetry);
-    }
-
-    if (payload.stackEntry) {
-      const entry = payload.stackEntry;
-      state.sessionSavedTokens += Number(entry.savedTokens || 0);
-      state.sessionSavedCostUsd += Number(entry.savedCostUsd || 0);
-      state.sessionStack.unshift(entry);
-      syncSessionSavedUI();
-      showToast(
-        entry.savedTokens > 0
-          ? `Generated: ${fmtNum(entry.rawTokens)} -> ${fmtNum(entry.boostedTokens)} tk (-${fmtNum(entry.savedTokens)} tk saved)`
-          : `Generated ${fmtNum(entry.boostedTokens)} tk (toggle boost modes to cut tokens)`
-      );
-    }
-  } catch (err) {
-    showToast(`Generate error: ${err.message}`, true);
-  } finally {
-    $('consoleGenerateBtn').disabled = false;
-    $('consoleGenerateBtn').textContent = 'Generate';
   }
 }
 
@@ -1137,20 +1067,6 @@ async function bootstrap() {
     syncModelConnection(true, prov, mod);
   });
 
-  $('consoleRequestForm').addEventListener('submit', runConsoleWorkload);
-  $('runnerWorkloadChips').querySelectorAll('[data-workload]').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      state.selectedWorkload = chip.dataset.workload;
-      $('runnerWorkloadChips').querySelectorAll('[data-workload]').forEach((c) => {
-        c.classList.toggle('active', c === chip);
-      });
-      const preset = WORKLOAD_PRESETS[state.selectedWorkload];
-      if (preset) {
-        $('consolePromptInput').value = preset.prompt.split('\n')[0];
-      }
-    });
-  });
-
   $('viewStackBtn').addEventListener('click', () => {
     renderStackModal();
     $('stackModal').classList.remove('hidden');
@@ -1332,8 +1248,29 @@ async function bootstrap() {
       $('gwOutput').textContent = `[BLOCKED] ${res.error || res.reason || 'Request rejected'}`;
       showToast(res.error || 'Request blocked', true);
     } else {
-      const summary = `Input: ${res.rawInputTokens} -> ${res.boostedInputTokens} (-${res.savedTokens} tk)`;
+      const modeTag = res.simulated ? 'Est. Prefill' : 'Live Measured';
+      const summary = `Input: ${res.rawInputTokens} -> ${res.boostedInputTokens} (-${res.savedTokens} tk) · Latency: ${res.latencyMs} ms (${modeTag})`;
       $('gwOutput').textContent = `${res.reply}\n\n${summary}`;
+      if (res.savedTokens > 0) {
+        state.sessionSavedTokens += Number(res.savedTokens || 0);
+        state.sessionSavedCostUsd += Number(res.savedCostUsd || 0);
+        state.sessionStack.unshift({
+          id: `gw_${Date.now()}`,
+          title: checked.text.replace(/\s+/g, ' ').slice(0, 72),
+          provider: res.provider,
+          model: res.model,
+          activeModes: getEnabledModeNames(),
+          rawTokens: res.rawInputTokens,
+          boostedTokens: res.boostedInputTokens,
+          savedTokens: res.savedTokens,
+          reductionPct: res.boostResult?.compressionPct || 0,
+          latencyBeforeMs: Number(res.latencyMs || 0) + Number(res.estimatedTimeSavedMs || 0),
+          latencyAfterMs: Number(res.latencyMs || 0),
+          latencyMode: res.simulated ? 'estimated' : 'live_measured',
+          createdAt: new Date().toISOString(),
+        });
+      }
+      await syncFromServerTelemetry();
     }
     refreshLocalState();
   });

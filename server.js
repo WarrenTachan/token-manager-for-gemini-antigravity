@@ -39,6 +39,7 @@ import {
   buildLiveTelemetryPayload,
   evaluateWorkloadWithModes,
   formatWorkloadTitle,
+  recordGatewayTelemetry,
 } from './src/core/live-telemetry.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -86,7 +87,7 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, edition: 'free-local-first', version: '1.1.0' });
+  res.json({ ok: true, edition: 'free-local-first', version: '1.1.1' });
 });
 
 app.get('/api/providers', (_req, res) => {
@@ -519,6 +520,13 @@ app.post('/api/gateway/chat', async (req, res) => {
       status: result.status,
     });
 
+    updateLocalState((st) => {
+      recordGatewayTelemetry(st, {
+        title: validated.safeUser.slice(0, 72),
+        result,
+      });
+    });
+
     res.json({ ...result, reply: safeReply });
   } catch (err) {
     res.status(502).json({ error: String(err?.message || err) });
@@ -589,6 +597,13 @@ app.post('/v1/chat/completions', async (req, res) => {
     if (result.blocked) {
       return res.status(429).json({ error: { message: result.reason, type: 'token_budget_exceeded' } });
     }
+
+    updateLocalState((st) => {
+      recordGatewayTelemetry(st, {
+        title: boundary.safeUser.slice(0, 72) || 'Proxy Completion',
+        result,
+      });
+    });
 
     const safeReply = redactSensitiveOutput(result.reply);
     res.json({
