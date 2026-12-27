@@ -765,64 +765,89 @@ function applyServerTelemetry(data) {
   syncCockpitUI();
 }
 
+// CWE-367 TOCTOU Guard: Monotonic epoch + serialized async mutation queue prevents stale polls
+// or concurrent rapid clicks from overwriting newer telemetry/connection state out-of-order.
+let telemetryEpoch = 0;
+let activeMutations = 0;
+let mutationQueue = Promise.resolve();
+
+function runSerializedStateMutation(taskFn) {
+  const next = mutationQueue.then(async () => {
+    telemetryEpoch += 1;
+    activeMutations += 1;
+    try {
+      return await taskFn();
+    } finally {
+      activeMutations = Math.max(0, activeMutations - 1);
+    }
+  });
+  mutationQueue = next.catch(() => {});
+  return next;
+}
+
 async function syncFromServerTelemetry() {
+  if (activeMutations > 0) return;
+  const pollEpoch = telemetryEpoch;
   try {
     const resp = await fetch('/api/telemetry/live');
     if (!resp.ok) return;
-    const data = await resp.json();
+    const data = sanitizeClientObject(await resp.json());
+    if (activeMutations > 0 || pollEpoch !== telemetryEpoch) return;
     applyServerTelemetry(data);
   } catch {
     // Keep current UI state on transient offline poll
   }
 }
 
-async function toggleBoostMode(mode) {
-  const prevTokens = state.liveTokens;
-  const nextModes = { ...state.modes, [mode]: !state.modes[mode] };
-  state.modes = nextModes;
-  syncCockpitUI();
+function toggleBoostMode(mode) {
+  return runSerializedStateMutation(async () => {
+    const prevTokens = state.liveTokens;
+    const nextModes = { ...state.modes, [mode]: !state.modes[mode] };
+    state.modes = nextModes;
+    syncCockpitUI();
 
-  try {
-    const resp = await fetch('/api/telemetry/modes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...nextModes, syncSource: 'web' }),
-    });
-    const payload = await resp.json();
-    if (!resp.ok) throw new Error(payload.error || 'Mode sync failed');
-
-    if (payload.telemetry) {
-      applyServerTelemetry(payload.telemetry);
-    }
-
-    const deltaSaved = Math.max(0, prevTokens - state.liveTokens);
-    if (deltaSaved > 0 && payload.evaluation) {
-      state.sessionSavedTokens += deltaSaved;
-      state.sessionSavedCostUsd += Number(payload.evaluation.savedCostUsd || 0);
-      state.sessionStack.unshift({
-        id: `sess_${Date.now()}`,
-        title: `Enabled ${mode.toUpperCase()} Boost`,
-        provider: state.connectedProvider,
-        model: state.connectedModel,
-        activeModes: getEnabledModeNames(),
-        rawTokens: prevTokens,
-        boostedTokens: state.liveTokens,
-        savedTokens: deltaSaved,
-        reductionPct: getExactReductionPct(),
-        latencyBeforeMs: state.latencyBeforeMs,
-        latencyAfterMs: state.latencyAfterMs,
-        latencyMode: state.latencyMode,
-        createdAt: new Date().toISOString(),
+    try {
+      const resp = await fetch('/api/telemetry/modes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...nextModes, syncSource: 'web' }),
       });
-      syncSessionSavedUI();
-      showToast(`${mode.toUpperCase()} Boost ON · Cut -${fmtNum(deltaSaved)} tk (synced with Antigravity)`);
-    } else {
-      const label = nextModes[mode] ? 'ON' : 'OFF';
-      showToast(`${mode.toUpperCase()} Boost ${label} · Synced with Antigravity`);
+      const payload = sanitizeClientObject(await resp.json());
+      if (!resp.ok) throw new Error(payload.error || 'Mode sync failed');
+
+      if (payload.telemetry) {
+        applyServerTelemetry(payload.telemetry);
+      }
+
+      const deltaSaved = Math.max(0, prevTokens - state.liveTokens);
+      if (deltaSaved > 0 && payload.evaluation) {
+        state.sessionSavedTokens += deltaSaved;
+        state.sessionSavedCostUsd += Number(payload.evaluation.savedCostUsd || 0);
+        state.sessionStack.unshift({
+          id: `sess_${Date.now()}`,
+          title: `Enabled ${mode.toUpperCase()} Boost`,
+          provider: state.connectedProvider,
+          model: state.connectedModel,
+          activeModes: getEnabledModeNames(),
+          rawTokens: prevTokens,
+          boostedTokens: state.liveTokens,
+          savedTokens: deltaSaved,
+          reductionPct: getExactReductionPct(),
+          latencyBeforeMs: state.latencyBeforeMs,
+          latencyAfterMs: state.latencyAfterMs,
+          latencyMode: state.latencyMode,
+          createdAt: new Date().toISOString(),
+        });
+        syncSessionSavedUI();
+        showToast(`${mode.toUpperCase()} Boost ON · Cut -${fmtNum(deltaSaved)} tk (synced with Antigravity)`);
+      } else {
+        const label = nextModes[mode] ? 'ON' : 'OFF';
+        showToast(`${mode.toUpperCase()} Boost ${label} · Synced with Antigravity`);
+      }
+    } catch (err) {
+      showToast(`Sync error: ${err.message}`, true);
     }
-  } catch (err) {
-    showToast(`Sync error: ${err.message}`, true);
-  }
+  });
 }
 
 const PROVIDER_KEY_HINTS = {
@@ -863,84 +888,90 @@ function setConnectDrawerOpen(open, errorMsg = '') {
   }
 }
 
-async function selectConsoleModel(provider, model) {
-  try {
-    const resp = await fetch('/api/telemetry/connect', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'select', provider, model, syncSource: 'web' }),
-    });
-    const data = sanitizeClientObject(await resp.json());
-    if (!resp.ok) throw new Error(data.error || 'Model switch failed');
-    applyServerTelemetry(data);
-    if (data.isConnected) {
-      setConnectDrawerOpen(false);
-      showToast(`Active model: ${data.connectedModelName} (Connected)`);
-    } else if (provider !== 'antigravity') {
-      setConnectDrawerOpen(true);
-    } else {
-      setConnectDrawerOpen(false);
-      showToast(`${data.connectedModelName} is disconnected · Click Connect to resume`);
-    }
-  } catch (err) {
-    showToast(`Model switch error: ${err.message}`, true);
-  }
-}
-
-async function connectActiveModel({ provider = state.connectedProvider, model = state.connectedModel, apiKey = '' } = {}) {
-  const submitBtn = $('connectKeySubmitBtn');
-  if (submitBtn) {
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Verifying...';
-  }
-  try {
-    const headers = { 'Content-Type': 'application/json' };
-    if (apiKey) headers['x-provider-api-key'] = apiKey;
-    const resp = await fetch('/api/telemetry/connect', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ action: 'connect', provider, model, syncSource: 'web' }),
-    });
-    const data = sanitizeClientObject(await resp.json());
-    if (!resp.ok) {
-      if (data.needsApiKey && provider !== 'antigravity') {
-        setConnectDrawerOpen(true, data.error || 'Enter your API key to verify and connect.');
+function selectConsoleModel(provider, model) {
+  return runSerializedStateMutation(async () => {
+    try {
+      const resp = await fetch('/api/telemetry/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'select', provider, model, syncSource: 'web' }),
+      });
+      const data = sanitizeClientObject(await resp.json());
+      if (!resp.ok) throw new Error(data.error || 'Model switch failed');
+      applyServerTelemetry(data);
+      if (data.isConnected) {
+        setConnectDrawerOpen(false);
+        showToast(`Active model: ${data.connectedModelName} (Connected)`);
+      } else if (provider !== 'antigravity') {
+        setConnectDrawerOpen(true);
       } else {
-        setConnectDrawerOpen(provider !== 'antigravity', data.error || 'Live verification failed.');
+        setConnectDrawerOpen(false);
+        showToast(`${data.connectedModelName} is disconnected · Click Connect to resume`);
       }
-      showToast(`Connection failed: ${data.error || 'Verification rejected'}`, true);
-      return;
+    } catch (err) {
+      showToast(`Model switch error: ${err.message}`, true);
     }
-    applyServerTelemetry(data);
-    setConnectDrawerOpen(false);
-    const msNote = Number.isFinite(data.verifiedLatencyMs) && data.verifiedLatencyMs > 0 ? ` · ${data.verifiedLatencyMs} ms` : '';
-    showToast(`Connected to ${data.connectedModelName}${msNote}`);
-  } catch (err) {
-    setConnectDrawerOpen(provider !== 'antigravity', err.message);
-    showToast(`Connection error: ${err.message}`, true);
-  } finally {
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'Verify & Connect';
-    }
-  }
+  });
 }
 
-async function disconnectActiveModel(provider = state.connectedProvider, model = state.connectedModel) {
-  try {
-    const resp = await fetch('/api/telemetry/connect', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'disconnect', provider, model, syncSource: 'web' }),
-    });
-    const data = sanitizeClientObject(await resp.json());
-    if (!resp.ok) throw new Error(data.error || 'Disconnect failed');
-    setConnectDrawerOpen(false);
-    applyServerTelemetry(data);
-    showToast(`Disconnected ${data.connectedModelName} (live AI session severed)`);
-  } catch (err) {
-    showToast(`Disconnect error: ${err.message}`, true);
-  }
+function connectActiveModel({ provider = state.connectedProvider, model = state.connectedModel, apiKey = '' } = {}) {
+  return runSerializedStateMutation(async () => {
+    const submitBtn = $('connectKeySubmitBtn');
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Verifying...';
+    }
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (apiKey) headers['x-provider-api-key'] = apiKey;
+      const resp = await fetch('/api/telemetry/connect', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action: 'connect', provider, model, syncSource: 'web' }),
+      });
+      const data = sanitizeClientObject(await resp.json());
+      if (!resp.ok) {
+        if (data.needsApiKey && provider !== 'antigravity') {
+          setConnectDrawerOpen(true, data.error || 'Enter your API key to verify and connect.');
+        } else {
+          setConnectDrawerOpen(provider !== 'antigravity', data.error || 'Live verification failed.');
+        }
+        showToast(`Connection failed: ${data.error || 'Verification rejected'}`, true);
+        return;
+      }
+      applyServerTelemetry(data);
+      setConnectDrawerOpen(false);
+      const msNote = Number.isFinite(data.verifiedLatencyMs) && data.verifiedLatencyMs > 0 ? ` · ${data.verifiedLatencyMs} ms` : '';
+      showToast(`Connected to ${data.connectedModelName}${msNote}`);
+    } catch (err) {
+      setConnectDrawerOpen(provider !== 'antigravity', err.message);
+      showToast(`Connection error: ${err.message}`, true);
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Verify & Connect';
+      }
+    }
+  });
+}
+
+function disconnectActiveModel(provider = state.connectedProvider, model = state.connectedModel) {
+  return runSerializedStateMutation(async () => {
+    try {
+      const resp = await fetch('/api/telemetry/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'disconnect', provider, model, syncSource: 'web' }),
+      });
+      const data = sanitizeClientObject(await resp.json());
+      if (!resp.ok) throw new Error(data.error || 'Disconnect failed');
+      setConnectDrawerOpen(false);
+      applyServerTelemetry(data);
+      showToast(`Disconnected ${data.connectedModelName} (live AI session severed)`);
+    } catch (err) {
+      showToast(`Disconnect error: ${err.message}`, true);
+    }
+  });
 }
 
 function renderStackModal() {

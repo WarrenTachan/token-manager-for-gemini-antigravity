@@ -157,6 +157,57 @@ export function validateUntrustedTelemetryInput({ rawBody = {}, allowedProviders
 }
 
 /**
+ * Centralized OWASP-LLM01 validator for untrusted /api/telemetry/request workload payloads.
+ * Enforces allowlisted media types, resolutions, providers, strict caps, and prompt boundary
+ * rejection before updating live telemetry state.
+ */
+export function validateUntrustedWorkloadInput({ rawBody = {}, allowedProviders }) {
+  const body = sanitizePlainObject(rawBody && typeof rawBody === 'object' ? rawBody : {});
+  const rawText = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 80_000) : '';
+  const mediaType = ['none', 'image', 'video'].includes(body.mediaType) ? body.mediaType : 'none';
+  const resolution = ['720p', '1080p', '4k'].includes(body.resolution) ? body.resolution : '1080p';
+  const durationSec = Math.min(30, Math.max(2, Math.round(Number(body.durationSec) || 8)));
+  const codeSnippet = typeof body.codeSnippet === 'string' ? body.codeSnippet.slice(0, 60_000) : '';
+
+  if (!rawText && mediaType === 'none' && !codeSnippet.trim()) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Provide a prompt, media job, or code snippet to measure.',
+      securityFlags: [],
+    };
+  }
+
+  const boundary = sanitizePromptBoundary({ prompt: rawText });
+  if (boundary.securityFlags.length > 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Blocked by OWASP-LLM01 prompt boundary policy.',
+      securityFlags: boundary.securityFlags,
+    };
+  }
+
+  const provider =
+    typeof body.provider === 'string' && allowedProviders && allowedProviders.has(body.provider)
+      ? body.provider
+      : null;
+  const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim().slice(0, 80) : null;
+
+  return {
+    ok: true,
+    safePrompt: boundary.safeUser,
+    mediaType,
+    resolution,
+    durationSec,
+    codeSnippet,
+    provider,
+    model,
+    privilegedToolsEnabled: false,
+  };
+}
+
+/**
  * Single centralized validator for untrusted HTTP gateway payloads.
  * Enforces allowlisted providers/presets/system profiles, non-privileged no-tool mode,
  * and OWASP-LLM01 boundary sanitization before any upstream LLM call.

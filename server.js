@@ -28,6 +28,7 @@ import {
   sanitizePromptBoundary,
   validateUntrustedGatewayInput,
   validateUntrustedTelemetryInput,
+  validateUntrustedWorkloadInput,
 } from './src/core/providers.mjs';
 import {
   connectProviderSession,
@@ -107,7 +108,7 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, edition: 'free-local-first', version: '1.2.0' });
+  res.json({ ok: true, edition: 'free-local-first', version: '1.2.1' });
 });
 
 app.get('/api/providers', (_req, res) => {
@@ -491,22 +492,14 @@ app.post('/api/telemetry/agents', (req, res) => {
 
 app.post('/api/telemetry/request', (req, res) => {
   try {
-    const body = req.body || {};
-    const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 80_000) : '';
-    const mediaType = ['none', 'image', 'video'].includes(body.mediaType) ? body.mediaType : 'none';
-    const resolution = ['720p', '1080p', '4k'].includes(body.resolution) ? body.resolution : '1080p';
-    const durationSec = Math.min(30, Math.max(2, Math.round(Number(body.durationSec) || 8)));
-    const codeSnippet = typeof body.codeSnippet === 'string' ? body.codeSnippet.slice(0, 60_000) : '';
-
-    if (!prompt && mediaType === 'none' && !codeSnippet.trim()) {
-      return res.status(400).json({ error: 'Provide a prompt, media job, or code snippet to measure.' });
-    }
-
-    const boundary = sanitizePromptBoundary({ prompt });
-    if (boundary.securityFlags.length > 0) {
-      return res.status(400).json({
-        error: 'Blocked by OWASP-LLM01 prompt boundary policy.',
-        securityFlags: boundary.securityFlags,
+    const validated = validateUntrustedWorkloadInput({
+      rawBody: req.body,
+      allowedProviders: ALLOWED_PROVIDERS,
+    });
+    if (!validated.ok) {
+      return res.status(validated.status).json({
+        error: validated.error,
+        securityFlags: validated.securityFlags,
       });
     }
 
@@ -521,21 +514,15 @@ app.post('/api/telemetry/request', (req, res) => {
         media: Boolean(live.mediaBoostEnabled),
         agent: Boolean(live.agentBoostEnabled),
       };
-      const provider =
-        typeof body.provider === 'string' && ALLOWED_PROVIDERS.has(body.provider)
-          ? body.provider
-          : live.connectedProvider || 'gemini';
-      const model =
-        typeof body.model === 'string' && body.model.trim()
-          ? body.model.trim().slice(0, 80)
-          : live.connectedModel || null;
+      const provider = validated.provider || live.connectedProvider || 'gemini';
+      const model = validated.model || live.connectedModel || null;
 
       const workload = {
-        prompt: boundary.safeUser,
-        mediaType,
-        resolution,
-        durationSec,
-        codeSnippet,
+        prompt: validated.safePrompt,
+        mediaType: validated.mediaType,
+        resolution: validated.resolution,
+        durationSec: validated.durationSec,
+        codeSnippet: validated.codeSnippet,
       };
 
       const evalRes = evaluateWorkloadWithModes({
@@ -545,7 +532,7 @@ app.post('/api/telemetry/request', (req, res) => {
         modes,
       });
 
-      const agentCount = codeSnippet.trim() ? 3 : mediaType !== 'none' ? 2 : 1;
+      const agentCount = validated.codeSnippet.trim() ? 3 : validated.mediaType !== 'none' ? 2 : 1;
       live.activeWorkload = workload;
       live.activeAgents = agentCount;
       live.rawRequestTokens = evalRes.rawTokens;
@@ -558,7 +545,7 @@ app.post('/api/telemetry/request', (req, res) => {
 
       const stackEntry = {
         id: `stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        title: formatWorkloadTitle(boundary.safeUser, mediaType, Boolean(codeSnippet.trim())),
+        title: formatWorkloadTitle(validated.safePrompt, validated.mediaType, Boolean(validated.codeSnippet.trim())),
         provider: evalRes.provider,
         model: evalRes.model,
         activeModes: evalRes.activeModes,

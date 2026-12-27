@@ -1,6 +1,6 @@
 {
   "name": "token-manager-plugin",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Local-first performance & cost cockpit for AI agents — Antigravity plugin, 8-tool MCP server, Ghost HUD, boost modes, and >10K token alerts. MIT licensed.",
   "license": "MIT",
   "type": "module",
