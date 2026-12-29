@@ -34,6 +34,7 @@ const gemMcpRel = geminiExt.mcpServers['token-manager'].args[0].replace('${exten
 assert.equal(gemMcpRel, mcpRel, 'Antigravity and Gemini CLI should point to same MCP server');
 
 for (const cmdRel of [
+  'commands/tokenmanager.toml',
   'commands/token-manager.toml',
   'commands/token-manager/status.toml',
   'commands/token-manager/boost.toml',
@@ -45,7 +46,7 @@ for (const cmdRel of [
   assert.match(txt, /^prompt\s*=/m, `${cmdRel} missing prompt`);
 }
 
-for (const skillRel of ['skills/token-manager/SKILL.md', 'skills/token-boost/SKILL.md']) {
+for (const skillRel of ['skills/tokenmanager/SKILL.md', 'skills/token-manager/SKILL.md', 'skills/token-boost/SKILL.md']) {
   const txt = fs.readFileSync(path.join(root, skillRel), 'utf8');
   assert.match(txt, /^---\nname:/, `${skillRel} missing YAML frontmatter`);
 }

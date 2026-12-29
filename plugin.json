@@ -7,8 +7,8 @@
   "logo": "assets/logo.svg",
   "category": "Developer Tools",
   "suggestedPrompts": [
-    "/token-manager Show token usage dashboard, active project budget, and Boost savings",
-    "Compress this prompt, code, or build log with tm_boost_context (turbo mode)",
+    "/tokenmanager Show token usage dashboard, active project budget, and Boost savings",
+    "/tokenmanager boost Compress this prompt, code, or build log with turbo mode",
     "Check my project token budget with tm_check_budget before starting a large refactor",
     "Distill this source file or directory tree with tm_agent_boost to cut exploration tokens"
   ],

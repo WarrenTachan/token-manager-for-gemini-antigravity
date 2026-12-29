@@ -25,7 +25,7 @@ You have the **Token Manager** plugin/extension active (`token-manager` v1.3.0).
    - `tm_log_usage` — Record command/task token telemetry
    - `tm_multi_ai_call` — Optional boosted multi-provider call (`gemini`, `openai`, `claude`, `deepseek`)
    - `tm_sync_modes` — Sync active boost modes (`textBoost`, `mediaBoost`, `agentBoost`) with local cockpit/HUD
-6. **Gemini CLI Slash Commands**:
-   - `/token-manager`, `/token-manager:status`, `/token-manager:boost`, `/token-manager:budget`, `/token-manager:sync`
+6. **Slash Commands (`/tokenmanager`)**:
+   - `/tokenmanager` (primary alias), `/token-manager`, `/token-manager:status`, `/token-manager:boost`, `/token-manager:budget`, `/token-manager:sync`
 7. **Honesty Rule**:
    - Clearly distinguish heuristic local token estimates from provider-reported billing totals.
