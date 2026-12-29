@@ -1,0 +1,6 @@
+description = "Sync active Token Manager boost modes (textBoost, mediaBoost, agentBoost) with the local cockpit / Ghost HUD."
+prompt = """
+Call `tm_sync_modes` to inspect or update active boost modes.
+User arguments: `{{args}}`.
+Report the synchronized state of `textBoost`, `mediaBoost`, and `agentBoost`.
+"""

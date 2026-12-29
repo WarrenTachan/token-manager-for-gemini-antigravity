@@ -1,0 +1,7 @@
+description = "Check or update a project's token budget, command cap, warning threshold, enforcement mode, or booster preset."
+prompt = """
+Inspect or update project token budgets using `tm_check_budget` or `tm_set_budget`.
+User arguments: `{{args}}`.
+- If only checking (no new limit provided), call `tm_check_budget`.
+- If a new limit/mode/preset is requested, call `tm_set_budget` and report the updated guardrail status (`warn`, `auto_boost`, or `hard_stop`).
+"""

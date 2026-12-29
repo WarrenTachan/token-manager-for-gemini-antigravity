@@ -1,0 +1,39 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "token-manager",
+  "displayName": "Token Manager for Gemini@antigravity",
+  "version": "1.3.0",
+  "description": "Token Manager for Gemini@antigravity — local-first token cockpit, 9-tool MCP server, per-project budget & hard-stop guardrails, 5-stage Thai/EN Token Booster, Code Skeletonizer, @DELTA/1 & @A2A/1 capsules, Media Boost estimator, >10K token RED ALERT, and multi-provider routing (Gemini, OpenAI, Claude, DeepSeek, Qwen).",
+  "logo": "assets/logo.svg",
+  "category": "Developer Tools",
+  "suggestedPrompts": [
+    "/token-manager Show token usage dashboard, active project budget, and Boost savings",
+    "Compress this prompt, code, or build log with tm_boost_context (turbo mode)",
+    "Check my project token budget with tm_check_budget before starting a large refactor",
+    "Distill this source file or directory tree with tm_agent_boost to cut exploration tokens"
+  ],
+  "keywords": [
+    "token-manager",
+    "token-optimization",
+    "token-budget",
+    "prompt-compression",
+    "antigravity",
+    "gemini",
+    "gemini-cli",
+    "mcp",
+    "local-first",
+    "cost-control"
+  ],
+  "author": {
+    "name": "WarrenTachan",
+    "url": "https://github.com/WarrenTachan/token-manager-for-gemini-antigravity"
+  },
+  "homepage": "https://github.com/WarrenTachan/token-manager-for-gemini-antigravity",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/WarrenTachan/token-manager-for-gemini-antigravity"
+  },
+  "skills": [
+    "./skills"
+  ]
+}

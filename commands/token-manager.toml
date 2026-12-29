@@ -1,0 +1,8 @@
+description = "Run Token Manager overview for Antigravity & Gemini CLI: show usage dashboard, budget status, or boost text."
+prompt = """
+Activate the `token-manager` skill.
+User arguments: `{{args}}`.
+- If no arguments or `status`, call `tm_get_dashboard` and display a concise summary (active project, budget utilization %, tokens saved by Boost, estimated cost savings, recent commands).
+- If the user passed text/code/logs to compress, call `tm_boost_context` with `preset: "turbo"` and `contentType: "auto"`, then show before/after tokens, % saved, and compressed output.
+- Never print raw API keys or secrets, and note that local heuristic token counts are estimates.
+"""

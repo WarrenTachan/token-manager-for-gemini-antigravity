@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "token-manager": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/.agents/plugins/token-manager/mcp/server.mjs"
+      ],
+      "env": {
+        "TOKEN_MANAGER_MODE": "plugin",
+        "TOKEN_MANAGER_ROOT": "${PLUGIN_ROOT}",
+        "TOKEN_MANAGER_DATA_DIR": "${PLUGIN_DATA}"
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+description = "Show Token Manager dashboard telemetry, cumulative Boost savings, and per-project budget status."
+prompt = """
+Call `tm_get_dashboard`.
+If `{{args}}` is provided, treat it as `projectSlug`.
+Summarize total tokens used, cumulative tokens saved by Token Booster, estimated cost savings, per-project budget utilization, and recent command logs. Label heuristic local counts as estimates.
+"""

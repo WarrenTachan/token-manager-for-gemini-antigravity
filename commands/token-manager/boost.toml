@@ -1,0 +1,9 @@
+description = "Compress Thai/English prompts, code, build logs, or @A2A/1 handoffs using the 5-Stage Token Booster."
+prompt = """
+Compress the following input with `tm_boost_context` (`preset: "turbo"`, `contentType: "auto"`):
+
+{{args}}
+
+If the user asks for code skeletonizing, minimal `@DELTA/1` diffs, or directory tree compaction, use `tm_agent_boost`.
+Report before/after token estimates, % reduction, and the compressed output without modifying original source files.
+"""
