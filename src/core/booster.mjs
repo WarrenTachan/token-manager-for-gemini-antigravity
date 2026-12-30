@@ -17,41 +17,82 @@ import { estimateTokens, calculateCost, PROVIDER_CATALOG } from './tokenizer.mjs
 // Conversational filler / politeness patterns (Thai + English) that add tokens without adding task information
 const THAI_FILLER_RULES = [
   [/กรุณาช่วย|รบกวนช่วย|ช่วยกรุณา|ช่วยรบกวน/g, 'ช่วย'],
-  [/หน่อยนะครับ|หน่อยนะคะ|หน่อยครับ|หน่อยค่ะ|ด้วยนะครับ|ด้วยนะคะ|ด้วยครับ|ด้วยค่ะ|นะครับ|นะคะ|ครับผม|ค่ะ|ครับ/g, ''],
+  [/หน่อยนะครับ|หน่อยนะคะ|หน่อยครับ|หน่อยค่ะ|ด้วยนะครับ|ด้วยนะคะ|ด้วยครับ|ด้วยค่ะ|นะครับ|นะคะ|ครับผม|ค่ะ|ครับ|ฮะ|จ้ะ/g, ''],
   [/อยากให้คุณช่วย|ฉันอยากให้คุณช่วย|ผมอยากให้คุณช่วย|เราอยากให้คุณช่วย/g, 'ให้'],
   [/อยากให้ช่วย|ขอให้ช่วย|รบกวนให้ช่วย/g, 'ให้'],
   [/ถ้าเป็นไปได้ช่วย|ถ้าเป็นไปได้กรุณา|ถ้าเป็นไปได้/g, ''],
   [/อย่างละเอียดที่สุดเท่าที่จะเป็นไปได้|อย่างละเอียดรอบคอบและครบถ้วน/g, 'ละเอียดครบ'],
+  [/ทั้งหมดให้มากที่สุดเท่าที่จะเป็นไปได้|ให้มากที่สุดเท่าที่จะเป็นไปได้|มากที่สุดเท่าที่จะเป็นไปได้/g, 'สูงสุด'],
+  [/เท่าที่จะเป็นไปได้/g, 'สูงสุด'],
   [/โดยมีรายละเอียดดังต่อไปนี้คือ|โดยมีรายละเอียดดังนี้|รายละเอียดมีดังนี้คือ|รายละเอียดดังนี้/g, 'รายละเอียด:'],
   [/ซึ่งเป็นสิ่งที่สำคัญมากๆ|ซึ่งสำคัญมากๆ|ที่สำคัญที่สุดคือ/g, 'สำคัญ:'],
   [/ในส่วนของเรื่อง|ในส่วนของ|สำหรับในเรื่องของ|เกี่ยวกับเรื่องของ/g, 'เรื่อง'],
   [/อย่างไรก็ตามในส่วนของ|อย่างไรก็ตาม/g, 'แต่'],
   [/นอกจากนี้แล้วยังมี|นอกจากนี้แล้ว|นอกจากนี้ยัง/g, 'และ'],
-  [/ขอบคุณล่วงหน้ามากๆ|ขอบคุณมากๆ|ขอบคุณครับ|ขอบคุณค่ะ|ขอบคุณล่วงหน้า/g, ''],
+  [/ขอบคุณล่วงหน้ามากๆ|ขอบคุณมากๆ|ขอบคุณครับ|ขอบคุณค่ะ|ขอบคุณล่วงหน้า|ขอบคุณ/g, ''],
   [/สวัสดีครับ|สวัสดีค่ะ|สวัสดีจ้า|สวัสดี/g, ''],
   [/ช่วยคิดให้หน่อยว่า|ลองไปคิดดูว่าว่าจะใช้วิธีไหน/g, 'ออกแบบวิธี'],
   [/ไม่ทราบว่าพอจะ|พอจะช่วยได้ไหมว่า|สามารถทำได้ไหม/g, ''],
   [/เป็นจำนวนมากเลยทีเดียว|เป็นจำนวนมาก/g, 'มาก'],
   [/เพื่อที่จะสามารถ|เพื่อที่จะให้สามารถ|เพื่อที่จะ/g, 'เพื่อ'],
   [/ยกตัวอย่างเช่น/g, 'เช่น'],
+  [/พอดีว่าผมอยากจะ|พอดีว่าฉันอยากจะ|พอดีว่าอยากจะ|ผมอยากจะ|ฉันอยากจะ|พอดีว่า|คือว่า|แบบว่า/g, 'อยาก'],
+  [/ต้องการที่จะ/g, 'ต้องการ'],
+  [/ให้หน่อย/g, ''],
+  [/โดยเฉพาะเวลาที่เราต้อง|โดยเฉพาะเวลาที่/g, 'โดยเฉพาะ'],
+  [/ปะปนอยู่ด้วย|ปะปนอยู่/g, 'รวมอยู่'],
+  [/ที่ส่งเข้าไปในระบบ|ที่ส่งไปยังระบบ/g, 'ในระบบ'],
+  [/ช่วยให้แนะนำวิธี|ช่วยแนะนำวิธี/g, 'แนะนำวิธี'],
+  [/เนื่องจากว่า/g, 'เพราะ'],
+  [/ดังนั้นจึง|เพราะฉะนั้น/g, 'จึง'],
+  [/ไว้ครบถ้วน|อย่างครบถ้วน/g, 'ครบ'],
+  [/อย่างถูกต้อง/g, 'ถูกต้อง'],
+  [/ยังคงความถูกต้องของ/g, 'คงความถูกต้อง'],
+  [/ต่างๆ\s*/g, ' '],
+  [/ด้วยนะ/g, ''],
 ];
 
 const ENGLISH_FILLER_RULES = [
-  [/\b(hello|hi there|hey there|good morning|good afternoon)[,!.\s]+/gi, ''],
-  [/\b(could you please|would you please|can you please|please help me to|please help me|i would like you to|i want you to|i need you to)\b/gi, ''],
+  [/\b(hello|hi there|hey there|good morning|good afternoon)(?:\s+(?:assistant|ai|agent|there|team))?[,!.\s]*/gi, ''],
+  [/\b(could you please|would you please|can you please|please help me to|please help me|i would like you to|i want you to|i need you to)\b\s*/gi, ''],
+  [/\b(please|kindly)\s+(?=[a-z])/gi, ''],
   [/\b(thank you so much in advance|thanks in advance|thank you very much|thanks a lot|thank you)[!.\s]*/gi, ''],
   [/\b(in order to be able to|in order to)\b/gi, 'to'],
   [/\b(due to the fact that|owing to the fact that)\b/gi, 'because'],
   [/\b(at this point in time|at the present time|currently right now)\b/gi, 'now'],
   [/\b(it is important to note that|please note that|keep in mind that|note that)\b/gi, 'Note:'],
   [/\b(as detailed as possible|as thoroughly as possible|comprehensive and detailed)\b/gi, 'concise+complete'],
-  [/\b(basically|actually|essentially|literally|obviously|honestly|frankly),?\s+/gi, ''],
+  [/\b(basically|actually|essentially|literally|obviously|honestly|frankly|carefully|thoroughly),?\s+/gi, ''],
+  [/\b(let me know if there are any|tell me if there are any|check if there are any)\b/gi, 'check'],
+  [/\b(after you finish checking,?|once you are done,?|when you finish,?)\s*/gi, 'then '],
   [/\b(a large number of|a huge amount of|a lot of)\b/gi, 'many'],
   [/\b(for the purpose of)\b/gi, 'for'],
   [/\b(in the event that)\b/gi, 'if'],
   [/\b(with regard to|with respect to|regarding the matter of)\b/gi, 're:'],
   [/\b(make sure that you|be sure to|ensure that you)\b/gi, 'ensure'],
   [/\b(step by step instructions on how to)\b/gi, 'steps:'],
+  [/\b(required to|needed to)\b/gi, 'to'],
+  [/\b(potential)\s+(?=(?:bug|bugs|issue|issues|error|errors|risk|risks|problem|problems)\b)/gi, ''],
+];
+
+const TURBO_SHORTHAND_TH = [
+  [/ตรวจสอบและอธิบาย/g, 'ตรวจ+อธิบาย'],
+  [/ตรวจสอบว่า/g, 'ตรวจว่า'],
+  [/ตรวจสอบ/g, 'ตรวจ'],
+  [/ภาษาไทยผสมภาษาอังกฤษ/g, 'TH+EN'],
+  [/โครงสร้างโค้ด/g, 'โครงโค้ด'],
+  [/ฟังก์ชันหลัก/g, 'fn หลัก'],
+  [/ฟังก์ชัน/g, 'fn'],
+  [/โค้ดตัวอย่าง/g, 'ต.ย.โค้ด'],
+  [/ตัวอย่าง/g, 'ต.ย.'],
+  [/ทำงานถูกต้องไหม/g, 'ถูกไหม'],
+  [/ปรับปรุงให้/g, 'ปรับให้'],
+  [/ประหยัดขึ้น/g, 'ประหยัด'],
+  [/เร็วขึ้น/g, 'เร็ว'],
+  [/ทั้งหมด/g, 'รวม'],
+  [/ในไฟล์/g, 'ไฟล์'],
+  [/สำหรับ/g, 'เพื่อ'],
+  [/แนะนำวิธี/g, 'แนะนำ'],
 ];
 
 const TURBO_SHORTHAND_EN = [
@@ -73,13 +114,24 @@ const TURBO_SHORTHAND_EN = [
   [/\bmessage\b/gi, 'msg'],
   [/\bresponse\b/gi, 'res'],
   [/\brequest\b/gi, 'req'],
+  [/\bsummarize only\b/gi, 'sum'],
+  [/\bsummarize\b/gi, 'sum'],
+  [/\bwithout modifying unrelated\b/gi, 'keep other'],
+  [/\bunrelated\b/gi, 'other'],
+  [/\bmodifying\b/gi, 'edit'],
+  [/\bcomments\b/gi, 'cmts'],
+  [/\bparameters\b/gi, 'params'],
+  [/\bparameter\b/gi, 'param'],
+  [/\barguments\b/gi, 'args'],
+  [/\bfunction\b/gi, 'fn'],
+  [/\binitialize\b/gi, 'init'],
   [/\bapproximately\b/gi, '~'],
   [/\bmaximum\b/gi, 'max'],
   [/\bminimum\b/gi, 'min'],
 ];
 
 /**
- * Protect technical spans (fenced code, inline code, URLs, paths, CLI flags)
+ * Protect technical spans (fenced code, inline code, URLs, absolute & relative file paths)
  * so linguistic pruning never breaks code or exact identifiers.
  */
 function shieldSpans(text, shieldFencedCode = true) {
@@ -97,6 +149,8 @@ function shieldSpans(text, shieldFencedCode = true) {
   out = out.replace(/`[^`\n]+`/g, store);
   out = out.replace(/https?:\/\/[^\s)>\]]+/g, store);
   out = out.replace(/(?:\/[A-Za-z0-9._-]+){2,}/g, store);
+  // Shield relative file paths containing a directory slash and file extension (e.g. src/core/booster.mjs)
+  out = out.replace(/\b(?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]+\.[A-Za-z0-9]{1,8}\b/g, store);
   return { text: out, spans };
 }
 
@@ -312,40 +366,53 @@ export function foldConversation(text) {
  * machine-readable spec that LLMs parse with higher accuracy and far fewer tokens.
  */
 function encodeUltraA2A(text) {
-  const lines = text
+  let rawLines = text
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
 
-  if (lines.length <= 1 && text.length < 100) {
+  // Split single-paragraph multi-sentence prompts into compact clauses
+  if (rawLines.length === 1 && rawLines[0].length > 90) {
+    const sentences = rawLines[0]
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (sentences.length > 1) {
+      rawLines = sentences;
+    }
+  }
+
+  if (rawLines.length <= 1 && text.length < 100) {
     return `@A2A/1|TASK:${text.trim()}|OUT:concise`;
   }
 
-  // Deduplicate semantically identical lines
+  // Deduplicate semantically identical lines/clauses
   const seen = new Set();
   const unique = [];
-  for (const l of lines) {
+  for (const l of rawLines) {
     const key = l.toLowerCase().replace(/[^a-z0-9\u0E00-\u0E7F]/g, '').slice(0, 48);
-    if (!seen.has(key)) {
+    if (key && !seen.has(key)) {
       seen.add(key);
       unique.push(l);
     }
   }
 
-  const goal = unique[0].replace(/^[-*•\d.)\s]+/, '');
+  const goal = unique[0].replace(/^[-*•\d.)\s]+/, '').replace(/[.]+$/, '');
   const specs = unique
     .slice(1)
-    .map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim())
+    .map((l) => l.replace(/^[-*•\d.)\s]+/, '').replace(/[.]+$/, '').trim())
     .filter(Boolean);
 
   const compactSpecs = specs.map((s, i) => `${i + 1}:${s}`).join('|');
-  return [
+  const wrapped = [
     `@A2A/1`,
     `G:${goal}`,
     compactSpecs ? `S:${compactSpecs}` : null,
   ]
     .filter(Boolean)
     .join('\n');
+
+  return wrapped;
 }
 
 /**
@@ -565,25 +632,33 @@ export function runTokenBooster({
 
   // Stage 3: Preset-specific Compaction (Turbo Telegraphic / Ultra @A2A)
   if (preset === 'turbo' || preset === 'ultra_a2a') {
+    for (const [regex, replacement] of TURBO_SHORTHAND_TH) {
+      working = working.replace(regex, replacement);
+    }
     for (const [regex, replacement] of TURBO_SHORTHAND_EN) {
       working = working.replace(regex, replacement);
     }
-    // Remove filler parenthetical remarks & empty bullets
+    // Remove filler parenthetical remarks, redundant articles & trailing space noise
     working = working
       .replace(/\s*\((?:e\.g\.,?\s*|for example,?\s*)([^)]{1,40})\)/gi, ' [$1]')
-      .replace(/\b(the|a|an)\s+(?=[a-z0-9_]+\s+(?:file|folder|api|db|app|cfg|repo|func|var|token))/gi, '')
+      .replace(/\b(the|a|an)\s+(?=[a-z0-9_]+\s+(?:file|folder|api|db|app|cfg|repo|func|fn|var|token|handler|bug|diff))/gi, '')
+      .replace(/\s+([,.;:?])/g, '$1')
       .replace(/[ \t]{2,}/g, ' ')
       .trim();
 
-    recordStage('Telegraphic Spec Compactor', unshieldSpans(working, spans));
+    recordStage('Thai+EN Telegraphic Spec Compactor', unshieldSpans(working, spans));
   }
 
   // Unshield protected spans
   working = unshieldSpans(working, spans);
 
   if (preset === 'ultra_a2a') {
-    working = encodeUltraA2A(working);
-    recordStage('Ultra @A2A Symbolic Protocol', working);
+    const beforeA2A = working;
+    const candidate = encodeUltraA2A(beforeA2A);
+    if (candidate.startsWith('@A2A/1') || estimateTokens(candidate, provider, model) <= estimateTokens(beforeA2A, provider, model)) {
+      working = candidate;
+      recordStage('Ultra @A2A Symbolic Protocol', working);
+    }
   }
 
   // Stage 5: DeepSeek-Style Prefix KV-Cache Alignment
@@ -627,6 +702,7 @@ export function runTokenBooster({
   );
 
   return {
+    engineVersion: '2.0',
     originalText: input,
     compressedText: working,
     contentType: resolvedType,
