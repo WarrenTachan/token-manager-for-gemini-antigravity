@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="Token Manager hero banner">
+  <defs>
+    <linearGradient id="tm-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090d16"/>
+      <stop offset="100%" stop-color="#0d1629"/>
+    </linearGradient>
+    <linearGradient id="tm-accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+    <radialGradient id="tm-glow" cx="84%" cy="22%" r="52%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#090d16" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="tm-dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1" fill="#334155" opacity="0.45"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="340" rx="20" fill="url(#tm-bg)"/>
+  <rect width="1200" height="340" rx="20" fill="url(#tm-dots)"/>
+  <rect width="1200" height="340" rx="20" fill="url(#tm-glow)"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="338.5" rx="19.25" fill="none" stroke="#1e293b" stroke-width="1.5"/>
+
+  <rect x="72" y="58" width="286" height="28" rx="14" fill="#0d2420" stroke="#164e3e" stroke-width="1"/>
+  <circle cx="90" cy="72" r="4" fill="#10b981"/>
+  <text x="104" y="76" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#6ee7b7" letter-spacing="0.4">v1.4.0 · MIT · local-first</text>
+
+  <text x="72" y="146" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="58" font-weight="800" fill="#f8fafc" letter-spacing="-2">Token <tspan fill="url(#tm-accent)">Manager</tspan></text>
+
+  <text x="72" y="186" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="20" fill="#94a3b8">Local-first performance &amp; cost cockpit for Google Antigravity and</text>
+  <text x="72" y="214" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="20" fill="#94a3b8">Gemini CLI. Zero middleware telemetry. 9-tool MCP server + Ghost HUD.</text>
+
+  <g transform="translate(72, 248)">
+    <rect width="194" height="52" rx="10" fill="#0c1526" stroke="#1e293b"/>
+    <text x="18" y="24" font-family="ui-sans-serif, system-ui, sans-serif" font-size="17" font-weight="700" fill="#f8fafc">0.012 ms</text>
+    <text x="18" y="42" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" fill="#64748b">p50 cached (LRU hit)</text>
+  </g>
+  <g transform="translate(282, 248)">
+    <rect width="192" height="52" rx="10" fill="#0c1526" stroke="#1e293b"/>
+    <text x="18" y="24" font-family="ui-sans-serif, system-ui, sans-serif" font-size="17" font-weight="700" fill="#10b981">64,577 ops/s</text>
+    <text x="18" y="42" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" fill="#64748b">warm Thai boost throughput</text>
+  </g>
+  <g transform="translate(490, 248)">
+    <rect width="170" height="52" rx="10" fill="#0c1526" stroke="#1e293b"/>
+    <text x="18" y="24" font-family="ui-sans-serif, system-ui, sans-serif" font-size="17" font-weight="700" fill="#38bdf8">9 Tools</text>
+    <text x="18" y="42" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" fill="#64748b">stdio MCP + hooks</text>
+  </g>
+  <g transform="translate(676, 248)">
+    <rect width="174" height="52" rx="10" fill="#0c1526" stroke="#1e293b"/>
+    <text x="18" y="24" font-family="ui-sans-serif, system-ui, sans-serif" font-size="17" font-weight="700" fill="#f8fafc">&gt;10K Alert</text>
+    <text x="18" y="42" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" fill="#64748b">loop breaker + guard</text>
+  </g>
+
+  <!-- Right bolt emblem -->
+  <g transform="translate(970, 165)">
+    <rect x="-78" y="-78" width="156" height="156" rx="34" fill="#0c1526" stroke="#1e293b" stroke-width="2"/>
+    <circle r="56" fill="none" stroke="#1e293b" stroke-width="8"/>
+    <path d="M -44 35 A 56 56 0 1 1 46 -32" fill="none" stroke="url(#tm-accent)" stroke-width="8" stroke-linecap="round"/>
+    <path d="M 6 -30 L -18 4 L -1 4 L -8 32 L 18 -4 L 1 -4 Z" fill="url(#tm-accent)"/>
+  </g>
+</svg>
