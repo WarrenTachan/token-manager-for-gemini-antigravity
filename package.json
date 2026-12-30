@@ -1,10 +1,13 @@
 {
   "name": "token-manager-plugin",
-  "version": "1.3.0",
-  "description": "Local-first performance & cost cockpit for AI agents — Antigravity & Gemini CLI plugin, 9-tool MCP server, Ghost HUD, boost modes, and >10K token alerts. MIT licensed.",
+  "version": "1.4.0",
+  "description": "Local-first performance & cost cockpit for AI agents — Antigravity & Gemini CLI plugin, 9-tool MCP server, Ghost HUD, boost modes, exact tokenizer adapter, and >10K token alerts. MIT licensed.",
   "license": "MIT",
   "type": "module",
   "main": "server.js",
+  "bin": {
+    "token-manager": "./bin/token-manager.mjs"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/WarrenTachan/token-manager-for-gemini-antigravity.git"
@@ -25,9 +28,11 @@
   "scripts": {
     "start": "node server.js",
     "mcp": "node .agents/plugins/token-manager/mcp/server.mjs",
-    "test": "node tests/engine.test.mjs && node tests/plugin-manifest.test.mjs && node tests/text-boost-v2.test.mjs",
+    "cli": "node bin/token-manager.mjs",
+    "test": "node tests/engine.test.mjs && node tests/plugin-manifest.test.mjs && node tests/text-boost-v2.test.mjs && node tests/exact-tokenizer.test.mjs",
     "test:manifest": "node tests/plugin-manifest.test.mjs",
     "test:boost": "node tests/text-boost-v2.test.mjs",
+    "test:tokenizer": "node tests/exact-tokenizer.test.mjs",
     "benchmark": "node tests/engine.test.mjs"
   },
   "dependencies": {

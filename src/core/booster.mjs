@@ -653,78 +653,81 @@ export function runTokenBooster({
   const { text: shielded, spans } = shieldSpans(working, !enableSkeleton);
   working = shielded;
 
-  const hasThai = HAS_THAI_RE.test(working);
-  const hasAscii = HAS_ASCII_LETTER_RE.test(working);
+  const isStructuredData = resolvedType === 'code' || resolvedType === 'logs';
+  const hasThai = !isStructuredData && HAS_THAI_RE.test(working);
+  const hasAscii = !isStructuredData && HAS_ASCII_LETTER_RE.test(working);
 
   // Stage 2: Semantic Filler & Redundancy Pruning (Thai + English, language-gated)
-  const beforePruneLen = working.length;
-  if (hasThai) {
-    for (let i = 0; i < THAI_FILLER_RULES.length; i++) {
-      const rule = THAI_FILLER_RULES[i];
-      working = working.replace(rule[0], rule[1]);
-    }
-  }
-  if (hasAscii) {
-    for (let i = 0; i < ENGLISH_FILLER_RULES.length; i++) {
-      const rule = ENGLISH_FILLER_RULES[i];
-      working = working.replace(rule[0], rule[1]);
-    }
-  }
-
-  // Collapse repeated horizontal dividers, whitespace, and duplicate consecutive lines
-  if (working.includes('\n') || working.includes('  ')) {
-    working = working
-      .replace(/^[=\-*_]{4,}\s*$/gm, '')
-      .replace(/[ \t]{2,}/g, ' ')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
-
-    if (working.includes('\n')) {
-      const lines = working.split('\n');
-      const dedupedLines = [lines[0]];
-      let prevTrim = lines[0].trim();
-      for (let i = 1; i < lines.length; i++) {
-        const norm = lines[i].trim();
-        if (norm && norm === prevTrim) continue;
-        dedupedLines.push(lines[i]);
-        prevTrim = norm;
-      }
-      if (dedupedLines.length < lines.length) {
-        working = dedupedLines.join('\n').trim();
-      }
-    }
-  } else {
-    working = working.trim();
-  }
-  if (working.length < beforePruneLen) {
-    techniquesApplied.push('Thai+EN Semantic Filler Pruner');
-  }
-
-  // Stage 3: Preset-specific Compaction (Turbo Telegraphic / Ultra @A2A)
-  if (preset === 'turbo' || preset === 'ultra_a2a') {
-    const beforeTurboLen = working.length;
+  if (!isStructuredData) {
+    const beforePruneLen = working.length;
     if (hasThai) {
-      for (let i = 0; i < TURBO_SHORTHAND_TH.length; i++) {
-        const rule = TURBO_SHORTHAND_TH[i];
+      for (let i = 0; i < THAI_FILLER_RULES.length; i++) {
+        const rule = THAI_FILLER_RULES[i];
         working = working.replace(rule[0], rule[1]);
       }
     }
     if (hasAscii) {
-      for (let i = 0; i < TURBO_SHORTHAND_EN.length; i++) {
-        const rule = TURBO_SHORTHAND_EN[i];
+      for (let i = 0; i < ENGLISH_FILLER_RULES.length; i++) {
+        const rule = ENGLISH_FILLER_RULES[i];
         working = working.replace(rule[0], rule[1]);
       }
     }
-    // Remove filler parenthetical remarks, redundant articles & trailing space noise
-    working = working
-      .replace(/\s*\((?:e\.g\.,?\s*|for example,?\s*)([^)]{1,40})\)/gi, ' [$1]')
-      .replace(/\b(the|a|an)\s+(?=[a-z0-9_]+\s+(?:file|folder|api|db|app|cfg|repo|func|fn|var|token|handler|bug|diff))/gi, '')
-      .replace(/\s+([,.;:?])/g, '$1')
-      .replace(/[ \t]{2,}/g, ' ')
-      .trim();
 
-    if (working.length < beforeTurboLen) {
-      techniquesApplied.push('Thai+EN Telegraphic Spec Compactor');
+    // Collapse repeated horizontal dividers, whitespace, and duplicate consecutive lines
+    if (working.includes('\n') || working.includes('  ')) {
+      working = working
+        .replace(/^[=\-*_]{4,}\s*$/gm, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+
+      if (working.includes('\n')) {
+        const lines = working.split('\n');
+        const dedupedLines = [lines[0]];
+        let prevTrim = lines[0].trim();
+        for (let i = 1; i < lines.length; i++) {
+          const norm = lines[i].trim();
+          if (norm && norm === prevTrim) continue;
+          dedupedLines.push(lines[i]);
+          prevTrim = norm;
+        }
+        if (dedupedLines.length < lines.length) {
+          working = dedupedLines.join('\n').trim();
+        }
+      }
+    } else {
+      working = working.trim();
+    }
+    if (working.length < beforePruneLen) {
+      techniquesApplied.push('Thai+EN Semantic Filler Pruner');
+    }
+
+    // Stage 3: Preset-specific Compaction (Turbo Telegraphic / Ultra @A2A)
+    if (preset === 'turbo' || preset === 'ultra_a2a') {
+      const beforeTurboLen = working.length;
+      if (hasThai) {
+        for (let i = 0; i < TURBO_SHORTHAND_TH.length; i++) {
+          const rule = TURBO_SHORTHAND_TH[i];
+          working = working.replace(rule[0], rule[1]);
+        }
+      }
+      if (hasAscii) {
+        for (let i = 0; i < TURBO_SHORTHAND_EN.length; i++) {
+          const rule = TURBO_SHORTHAND_EN[i];
+          working = working.replace(rule[0], rule[1]);
+        }
+      }
+      // Remove filler parenthetical remarks, redundant articles & trailing space noise
+      working = working
+        .replace(/\s*\((?:e\.g\.,?\s*|for example,?\s*)([^)]{1,40})\)/gi, ' [$1]')
+        .replace(/\b(the|a|an)\s+(?=[a-z0-9_]+\s+(?:file|folder|api|db|app|cfg|repo|func|fn|var|token|handler|bug|diff))/gi, '')
+        .replace(/\s+([,.;:?])/g, '$1')
+        .replace(/[ \t]{2,}/g, ' ')
+        .trim();
+
+      if (working.length < beforeTurboLen) {
+        techniquesApplied.push('Thai+EN Telegraphic Spec Compactor');
+      }
     }
   }
 
