@@ -130,11 +130,45 @@ const TURBO_SHORTHAND_EN = [
   [/\bminimum\b/gi, 'min'],
 ];
 
+const HAS_THAI_RE = /[\u0E00-\u0E7F]/;
+const HAS_ASCII_LETTER_RE = /[A-Za-z]/;
+const PROVIDER_ENTRIES = Object.entries(PROVIDER_CATALOG).map(([providerId, spec]) => ({
+  providerId,
+  providerName: spec.name,
+  primaryModel: spec.models[0],
+}));
+const FAST_CACHE_MAX = 256;
+const FAST_CACHE_MAX_LEN = 4096;
+const fastCache = new Map();
+
+function fastCacheGet(key) {
+  const hit = fastCache.get(key);
+  if (!hit) return null;
+  fastCache.delete(key);
+  fastCache.set(key, hit);
+  return hit;
+}
+
+function fastCacheSet(key, val) {
+  if (fastCache.size >= FAST_CACHE_MAX) {
+    const oldestKey = fastCache.keys().next().value;
+    if (oldestKey !== undefined) fastCache.delete(oldestKey);
+  }
+  fastCache.set(key, val);
+}
+
 /**
  * Protect technical spans (fenced code, inline code, URLs, absolute & relative file paths)
  * so linguistic pruning never breaks code or exact identifiers.
  */
 function shieldSpans(text, shieldFencedCode = true) {
+  const hasBacktick = text.includes('`');
+  const hasHttp = text.includes('http');
+  const hasSlash = text.includes('/');
+  if (!hasBacktick && !hasHttp && !hasSlash) {
+    return { text, spans: [] };
+  }
+
   const spans = [];
   const store = (match) => {
     const idx = spans.length;
@@ -143,18 +177,25 @@ function shieldSpans(text, shieldFencedCode = true) {
   };
 
   let out = text;
-  if (shieldFencedCode) {
-    out = out.replace(/```[\s\S]*?```/g, store);
+  if (hasBacktick) {
+    if (shieldFencedCode && out.includes('```')) {
+      out = out.replace(/```[\s\S]*?```/g, store);
+    }
+    out = out.replace(/`[^`\n]+`/g, store);
   }
-  out = out.replace(/`[^`\n]+`/g, store);
-  out = out.replace(/https?:\/\/[^\s)>\]]+/g, store);
-  out = out.replace(/(?:\/[A-Za-z0-9._-]+){2,}/g, store);
-  // Shield relative file paths containing a directory slash and file extension (e.g. src/core/booster.mjs)
-  out = out.replace(/\b(?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]+\.[A-Za-z0-9]{1,8}\b/g, store);
+  if (hasHttp) {
+    out = out.replace(/https?:\/\/[^\s)>\]]+/g, store);
+  }
+  if (hasSlash) {
+    out = out.replace(/(?:\/[A-Za-z0-9._-]+){2,}/g, store);
+    // Shield relative file paths containing a directory slash and file extension (e.g. src/core/booster.mjs)
+    out = out.replace(/\b(?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]+\.[A-Za-z0-9]{1,8}\b/g, store);
+  }
   return { text: out, spans };
 }
 
 function unshieldSpans(text, spans) {
+  if (spans.length === 0) return text;
   return text.replace(/@@SPAN_(\d+)@@/g, (_, idx) => spans[Number(idx)] ?? '');
 }
 
@@ -563,9 +604,17 @@ export function runTokenBooster({
     };
   }
 
-  let working = input.replace(/\r\n/g, '\n');
-  let prevTokens = originalTokens;
+  const useCache = !options.noCache && input.length <= FAST_CACHE_MAX_LEN;
+  const cacheKey = useCache
+    ? `${preset}\0${contentType}\0${provider}\0${model || ''}\0${options.prefixCacheAlign ?? true}\0${input}`
+    : '';
+  if (useCache) {
+    const cached = fastCacheGet(cacheKey);
+    if (cached) return { ...cached, cacheHit: true };
+  }
 
+  let working = input.includes('\r') ? input.replace(/\r\n/g, '\n') : input;
+  let prevTokens = originalTokens;
   const recordStage = (stageName, textNow) => {
     const after = estimateTokens(textNow, provider, model);
     const delta = Math.max(0, prevTokens - after);
@@ -600,43 +649,71 @@ export function runTokenBooster({
     recordStage('Sliding-Window Conversation Folding', working);
   }
 
-  // Stage 1: Shield protected code/paths/URLs
+  // Stage 1: Shield protected code/paths/URLs (fast char-guarded)
   const { text: shielded, spans } = shieldSpans(working, !enableSkeleton);
   working = shielded;
 
-  // Stage 2: Semantic Filler & Redundancy Pruning (Thai + English)
-  for (const [regex, replacement] of THAI_FILLER_RULES) {
-    working = working.replace(regex, replacement);
+  const hasThai = HAS_THAI_RE.test(working);
+  const hasAscii = HAS_ASCII_LETTER_RE.test(working);
+
+  // Stage 2: Semantic Filler & Redundancy Pruning (Thai + English, language-gated)
+  const beforePruneLen = working.length;
+  if (hasThai) {
+    for (let i = 0; i < THAI_FILLER_RULES.length; i++) {
+      const rule = THAI_FILLER_RULES[i];
+      working = working.replace(rule[0], rule[1]);
+    }
   }
-  for (const [regex, replacement] of ENGLISH_FILLER_RULES) {
-    working = working.replace(regex, replacement);
+  if (hasAscii) {
+    for (let i = 0; i < ENGLISH_FILLER_RULES.length; i++) {
+      const rule = ENGLISH_FILLER_RULES[i];
+      working = working.replace(rule[0], rule[1]);
+    }
   }
 
   // Collapse repeated horizontal dividers, whitespace, and duplicate consecutive lines
-  working = working
-    .replace(/^[=\-*_]{4,}\s*$/gm, '')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  if (working.includes('\n') || working.includes('  ')) {
+    working = working
+      .replace(/^[=\-*_]{4,}\s*$/gm, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
 
-  const dedupedLines = [];
-  for (const line of working.split('\n')) {
-    const norm = line.trim();
-    if (norm && dedupedLines.length > 0 && dedupedLines[dedupedLines.length - 1].trim() === norm) {
-      continue;
+    if (working.includes('\n')) {
+      const lines = working.split('\n');
+      const dedupedLines = [lines[0]];
+      let prevTrim = lines[0].trim();
+      for (let i = 1; i < lines.length; i++) {
+        const norm = lines[i].trim();
+        if (norm && norm === prevTrim) continue;
+        dedupedLines.push(lines[i]);
+        prevTrim = norm;
+      }
+      if (dedupedLines.length < lines.length) {
+        working = dedupedLines.join('\n').trim();
+      }
     }
-    dedupedLines.push(line);
+  } else {
+    working = working.trim();
   }
-  working = dedupedLines.join('\n').trim();
-  recordStage('Thai+EN Semantic Filler Pruner', unshieldSpans(working, spans));
+  if (working.length < beforePruneLen) {
+    techniquesApplied.push('Thai+EN Semantic Filler Pruner');
+  }
 
   // Stage 3: Preset-specific Compaction (Turbo Telegraphic / Ultra @A2A)
   if (preset === 'turbo' || preset === 'ultra_a2a') {
-    for (const [regex, replacement] of TURBO_SHORTHAND_TH) {
-      working = working.replace(regex, replacement);
+    const beforeTurboLen = working.length;
+    if (hasThai) {
+      for (let i = 0; i < TURBO_SHORTHAND_TH.length; i++) {
+        const rule = TURBO_SHORTHAND_TH[i];
+        working = working.replace(rule[0], rule[1]);
+      }
     }
-    for (const [regex, replacement] of TURBO_SHORTHAND_EN) {
-      working = working.replace(regex, replacement);
+    if (hasAscii) {
+      for (let i = 0; i < TURBO_SHORTHAND_EN.length; i++) {
+        const rule = TURBO_SHORTHAND_EN[i];
+        working = working.replace(rule[0], rule[1]);
+      }
     }
     // Remove filler parenthetical remarks, redundant articles & trailing space noise
     working = working
@@ -646,18 +723,20 @@ export function runTokenBooster({
       .replace(/[ \t]{2,}/g, ' ')
       .trim();
 
-    recordStage('Thai+EN Telegraphic Spec Compactor', unshieldSpans(working, spans));
+    if (working.length < beforeTurboLen) {
+      techniquesApplied.push('Thai+EN Telegraphic Spec Compactor');
+    }
   }
 
-  // Unshield protected spans
+  // Single final unshield pass for maximum speed
   working = unshieldSpans(working, spans);
 
   if (preset === 'ultra_a2a') {
     const beforeA2A = working;
     const candidate = encodeUltraA2A(beforeA2A);
-    if (candidate.startsWith('@A2A/1') || estimateTokens(candidate, provider, model) <= estimateTokens(beforeA2A, provider, model)) {
+    if (candidate.startsWith('@A2A/1') || candidate.length <= beforeA2A.length) {
       working = candidate;
-      recordStage('Ultra @A2A Symbolic Protocol', working);
+      techniquesApplied.push('Ultra @A2A Symbolic Protocol');
     }
   }
 
@@ -687,6 +766,14 @@ export function runTokenBooster({
     ? Number(((savedTokens / originalTokens) * 100).toFixed(1))
     : 0;
 
+  if (savedTokens > 0 && stageBreakdown.length === 0) {
+    stageBreakdown.push({
+      stage: techniquesApplied[0] || 'Text Boost Fast Pipeline',
+      tokensAfter: compressedTokens,
+      delta: savedTokens,
+    });
+  }
+
   // Estimate semantic retention & prefill latency speedup
   const semanticRetentionPct =
     preset === 'balanced'
@@ -701,8 +788,9 @@ export function runTokenBooster({
     Math.min(78, compressionPct * 0.72 + cacheSpeedBonus).toFixed(1)
   );
 
-  return {
-    engineVersion: '2.0',
+  const result = {
+    engineVersion: '3.0-fast',
+    cacheHit: false,
     originalText: input,
     compressedText: working,
     contentType: resolvedType,
@@ -719,30 +807,38 @@ export function runTokenBooster({
     costComparison: buildProviderCostComparison(originalTokens, compressedTokens, prefixCacheScore),
     routerRecommendation: recommendModel(working, resolvedType, compressedTokens),
   };
+
+  if (useCache) {
+    fastCacheSet(cacheKey, result);
+  }
+  return result;
 }
 
 function buildProviderCostComparison(rawTokens, boostedTokens, prefixCacheScore) {
   const cacheRatio = prefixCacheScore >= 85 ? 0.6 : 0.3;
   const out = {};
-  for (const [providerId, spec] of Object.entries(PROVIDER_CATALOG)) {
-    const primaryModel = spec.models[0];
+  const rawOut = Math.round(rawTokens * 0.35);
+  const boostedOut = Math.round(boostedTokens * 0.32);
+  const cachedIn = Math.round(boostedTokens * cacheRatio);
+  for (let i = 0; i < PROVIDER_ENTRIES.length; i++) {
+    const { providerId, providerName, primaryModel } = PROVIDER_ENTRIES[i];
     const before = calculateCost({
       providerId,
       modelId: primaryModel.id,
       inputTokens: rawTokens,
       cachedInputTokens: 0,
-      outputTokens: Math.round(rawTokens * 0.35),
+      outputTokens: rawOut,
     });
     const after = calculateCost({
       providerId,
       modelId: primaryModel.id,
       inputTokens: boostedTokens,
-      cachedInputTokens: Math.round(boostedTokens * cacheRatio),
-      outputTokens: Math.round(boostedTokens * 0.32),
+      cachedInputTokens: cachedIn,
+      outputTokens: boostedOut,
     });
     const savedUsd = Math.max(0, Number((before.totalUsd - after.totalUsd).toFixed(6)));
     out[providerId] = {
-      providerName: spec.name,
+      providerName,
       modelId: primaryModel.id,
       modelName: primaryModel.name,
       beforeUsd: before.totalUsd,
