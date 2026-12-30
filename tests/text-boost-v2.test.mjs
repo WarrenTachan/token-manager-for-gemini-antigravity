@@ -8,13 +8,13 @@ const thaiPrompt = `สวัสดีครับ ช่วยกรุณา�
 const enA2A = `Hello assistant, could you please carefully inspect the authentication handler inside src/auth/session.mjs and let me know if there are any potential bugs with expired tokens? After you finish checking, please summarize only the minimal diff required to fix the issue without modifying unrelated comments or documentation.`;
 
 const rThai = runTokenBooster({ text: thaiPrompt, preset: 'turbo', provider: 'gemini' });
-assert.equal(rThai.engineVersion, '3.0-fast');
+assert.equal(rThai.engineVersion, '3.1-multilingual');
 assert.ok(rThai.compressedText.includes('src/core/booster.mjs'), 'Relative path must be preserved verbatim');
 assert.ok(rThai.compressionPct >= 28, `Expected Thai+EN turbo compression >= 28%, got ${rThai.compressionPct}%`);
 console.log(`   OK (Thai+EN turbo v2: ${rThai.originalTokens} -> ${rThai.compressedTokens} tk, -${rThai.compressionPct}%)`);
 
 const rEn = runTokenBooster({ text: enA2A, preset: 'ultra_a2a', contentType: 'a2a_handoff', provider: 'gemini' });
-assert.equal(rEn.engineVersion, '3.0-fast');
+assert.equal(rEn.engineVersion, '3.1-multilingual');
 assert.ok(rEn.compressedText.includes('src/auth/session.mjs'), 'Relative path must be preserved verbatim');
 assert.ok(rEn.compressionPct >= 30, `Expected EN ultra_a2a compression >= 30%, got ${rEn.compressionPct}%`);
 console.log(`   OK (EN ultra_a2a v2: ${rEn.originalTokens} -> ${rEn.compressedTokens} tk, -${rEn.compressionPct}%)`);

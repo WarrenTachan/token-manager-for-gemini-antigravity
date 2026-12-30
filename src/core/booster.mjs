@@ -13,6 +13,13 @@
  */
 
 import { estimateTokens, calculateCost, PROVIDER_CATALOG } from './tokenizer.mjs';
+import {
+  detectLocalLanguage,
+  applyLocalLanguagePack,
+  recommendLanguageModel,
+  DYNAMIC_SECTOR_CODES,
+  preloadLanguageSectors,
+} from './lang-boost.mjs';
 
 // Conversational filler / politeness patterns (Thai + English) that add tokens without adding task information
 const THAI_FILLER_RULES = [
@@ -415,7 +422,7 @@ function encodeUltraA2A(text) {
   // Split single-paragraph multi-sentence prompts into compact clauses
   if (rawLines.length === 1 && rawLines[0].length > 90) {
     const sentences = rawLines[0]
-      .split(/(?<=[.!?])\s+/)
+      .split(/(?<=[.!?])\s+|(?<=[。！？])\s*/)
       .map((s) => s.trim())
       .filter(Boolean);
     if (sentences.length > 1) {
@@ -431,7 +438,10 @@ function encodeUltraA2A(text) {
   const seen = new Set();
   const unique = [];
   for (const l of rawLines) {
-    const key = l.toLowerCase().replace(/[^a-z0-9\u0E00-\u0E7F]/g, '').slice(0, 48);
+    const key = l
+      .toLowerCase()
+      .replace(/[^a-z0-9\u0E00-\u0E7F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/g, '')
+      .slice(0, 48);
     if (key && !seen.has(key)) {
       seen.add(key);
       unique.push(l);
@@ -654,11 +664,13 @@ export function runTokenBooster({
   working = shielded;
 
   const isStructuredData = resolvedType === 'code' || resolvedType === 'logs';
-  const hasThai = !isStructuredData && HAS_THAI_RE.test(working);
-  const hasAscii = !isStructuredData && HAS_ASCII_LETTER_RE.test(working);
+  let languageProfile = null;
 
-  // Stage 2: Semantic Filler & Redundancy Pruning (Thai + English, language-gated)
+  // Stage 2: Multilingual auto-detect & Semantic Filler Pruning (never runs on code/logs)
   if (!isStructuredData) {
+    languageProfile = detectLocalLanguage(working);
+    const hasThai = languageProfile.detected.includes('th');
+    const hasAscii = languageProfile.detected.includes('en');
     const beforePruneLen = working.length;
     if (hasThai) {
       for (let i = 0; i < THAI_FILLER_RULES.length; i++) {
@@ -671,6 +683,12 @@ export function runTokenBooster({
         const rule = ENGLISH_FILLER_RULES[i];
         working = working.replace(rule[0], rule[1]);
       }
+    }
+
+    const packRes = applyLocalLanguagePack(working, languageProfile, preset);
+    working = packRes.text;
+    if (packRes.packsApplied.length > 0) {
+      techniquesApplied.push(`Local Language Pack (${packRes.packsApplied.join('+')})`);
     }
 
     // Collapse repeated horizontal dividers, whitespace, and duplicate consecutive lines
@@ -699,7 +717,7 @@ export function runTokenBooster({
       working = working.trim();
     }
     if (working.length < beforePruneLen) {
-      techniquesApplied.push('Thai+EN Semantic Filler Pruner');
+      techniquesApplied.push('Multilingual Semantic Filler Pruner');
     }
 
     // Stage 3: Preset-specific Compaction (Turbo Telegraphic / Ultra @A2A)
@@ -726,7 +744,7 @@ export function runTokenBooster({
         .trim();
 
       if (working.length < beforeTurboLen) {
-        techniquesApplied.push('Thai+EN Telegraphic Spec Compactor');
+        techniquesApplied.push('Multilingual Telegraphic Spec Compactor');
       }
     }
   }
@@ -791,8 +809,14 @@ export function runTokenBooster({
     Math.min(78, compressionPct * 0.72 + cacheSpeedBonus).toFixed(1)
   );
 
+  const routerRecommendation = recommendModel(working, resolvedType, compressedTokens);
+  const langProfile = languageProfile || detectLocalLanguage('');
+  const complexityTier = routerRecommendation.model === 'deepseek-reasoner' ? 'reasoning' : 'balanced';
+  const languageRouter = recommendLanguageModel(langProfile, complexityTier);
+
   const result = {
-    engineVersion: '3.0-fast',
+    engineVersion: '3.1-multilingual',
+    usageSource: 'heuristic',
     cacheHit: false,
     originalText: input,
     compressedText: working,
@@ -805,16 +829,40 @@ export function runTokenBooster({
     prefixCacheScore,
     semanticRetentionPct,
     estimatedSpeedupPct,
+    languageProfile: {
+      primary: langProfile.primary,
+      sector: langProfile.sector,
+      detected: langProfile.detected,
+      isMixed: langProfile.isMixed,
+      tokenizerTaxTier: langProfile.tokenizerTaxTier,
+    },
+    languageRouter,
     techniquesApplied: techniquesApplied.length ? techniquesApplied : ['Whitespace & Structure Normalization'],
     stageBreakdown,
     costComparison: buildProviderCostComparison(originalTokens, compressedTokens, prefixCacheScore),
-    routerRecommendation: recommendModel(working, resolvedType, compressedTokens),
+    routerRecommendation,
   };
 
   if (useCache) {
     fastCacheSet(cacheKey, result);
   }
   return result;
+}
+
+/**
+ * Async Entrypoint: Dynamically lazy-loads only the detected language sector(s)
+ * (`zh`, `ja`, `ko`, `vi`, `id`) on demand, then runs the fast sync pipeline.
+ */
+export async function runTokenBoosterAsync(params = {}) {
+  const input = String(params?.text || '');
+  if (input.trim() && params?.preset !== 'off') {
+    const profile = detectLocalLanguage(input);
+    const dynamicNeeded = profile.detected.filter((c) => DYNAMIC_SECTOR_CODES.includes(c));
+    if (dynamicNeeded.length > 0) {
+      await preloadLanguageSectors(dynamicNeeded);
+    }
+  }
+  return runTokenBooster(params);
 }
 
 function buildProviderCostComparison(rawTokens, boostedTokens, prefixCacheScore) {

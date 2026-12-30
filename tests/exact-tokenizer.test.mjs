@@ -26,10 +26,10 @@ assert.equal(cmp.usageSource, 'calibrated_heuristic');
 // 3. CLI smoke tests (status, boost, count)
 const statusOut = JSON.parse(execFileSync(process.execPath, [path.join(root, 'bin/token-manager.mjs'), 'status'], { encoding: 'utf8' }));
 assert.equal(statusOut.name, 'token-manager');
-assert.equal(statusOut.engineVersion, '3.0-fast');
+assert.equal(statusOut.engineVersion, '3.1-multilingual');
 
 const boostOut = JSON.parse(execFileSync(process.execPath, [path.join(root, 'bin/token-manager.mjs'), 'boost', '--preset', 'turbo', 'Hello assistant, could you please carefully inspect src/auth/session.mjs?'], { encoding: 'utf8' }));
-assert.equal(boostOut.engineVersion, '3.0-fast');
+assert.equal(boostOut.engineVersion, '3.1-multilingual');
 assert.ok(boostOut.compressedText.includes('src/auth/session.mjs'));
 assert.ok(boostOut.savedTokens > 0);
 

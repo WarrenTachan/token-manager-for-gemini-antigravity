@@ -7,8 +7,14 @@
  *   token-manager count "text..."
  */
 
-import { runTokenBooster } from '../src/core/booster.mjs';
+import { runTokenBoosterAsync } from '../src/core/booster.mjs';
 import { compareTokenizers } from '../src/core/exact-tokenizer.mjs';
+import {
+  detectLocalLanguage,
+  getInstalledLanguagePacks,
+  getAvailableLanguageSectors,
+  getLoadedLanguageSectors,
+} from '../src/core/lang-boost.mjs';
 import { loadLocalState } from '../src/core/local-store.mjs';
 
 const args = process.argv.slice(2);
@@ -20,7 +26,10 @@ if (cmd === 'status') {
   console.log(JSON.stringify({
     name: 'token-manager',
     version: '1.4.0',
-    engineVersion: '3.0-fast',
+    engineVersion: '3.1-multilingual',
+    installedLanguagePacks: getInstalledLanguagePacks(),
+    availableLanguageSectors: getAvailableLanguageSectors(),
+    loadedLanguageSectors: getLoadedLanguageSectors(),
     projects: projects.map((p) => ({
       slug: p.slug,
       usedTokens: p.usedTokens || 0,
@@ -30,6 +39,9 @@ if (cmd === 'status') {
       boosterPreset: p.boosterPreset,
     })),
   }, null, 2));
+} else if (cmd === 'detect') {
+  const text = args.slice(1).join(' ');
+  console.log(JSON.stringify(detectLocalLanguage(text), null, 2));
 } else if (cmd === 'boost') {
   let preset = 'turbo';
   const rest = [];
@@ -41,7 +53,7 @@ if (cmd === 'status') {
     }
   }
   const text = rest.join(' ');
-  const res = runTokenBooster({ text, preset, provider: 'gemini' });
+  const res = await runTokenBoosterAsync({ text, preset, provider: 'gemini' });
   console.log(JSON.stringify({
     engineVersion: res.engineVersion,
     preset: res.preset,
@@ -49,6 +61,9 @@ if (cmd === 'status') {
     compressedTokens: res.compressedTokens,
     savedTokens: res.savedTokens,
     compressionPct: res.compressionPct,
+    languageProfile: res.languageProfile,
+    languageRouter: res.languageRouter,
+    loadedLanguageSectors: getLoadedLanguageSectors(),
     compressedText: res.compressedText,
     usageSource: 'heuristic',
   }, null, 2));
@@ -56,6 +71,6 @@ if (cmd === 'status') {
   const text = args.slice(1).join(' ');
   console.log(JSON.stringify(compareTokenizers(text), null, 2));
 } else {
-  console.error(`Unknown command: ${cmd}. Use: status | boost [--preset turbo|balanced|ultra_a2a] <text> | count <text>`);
+  console.error(`Unknown command: ${cmd}. Use: status | detect <text> | boost [--preset turbo|balanced|ultra_a2a] <text> | count <text>`);
   process.exit(1);
 }

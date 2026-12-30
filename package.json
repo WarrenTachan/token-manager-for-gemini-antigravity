@@ -29,9 +29,10 @@
     "start": "node server.js",
     "mcp": "node .agents/plugins/token-manager/mcp/server.mjs",
     "cli": "node bin/token-manager.mjs",
-    "test": "node tests/engine.test.mjs && node tests/plugin-manifest.test.mjs && node tests/text-boost-v2.test.mjs && node tests/exact-tokenizer.test.mjs",
+    "test": "node tests/engine.test.mjs && node tests/plugin-manifest.test.mjs && node tests/text-boost-v2.test.mjs && node tests/exact-tokenizer.test.mjs && node --test tests/lang-boost.test.mjs",
     "test:manifest": "node tests/plugin-manifest.test.mjs",
     "test:boost": "node tests/text-boost-v2.test.mjs",
+    "test:lang": "node --test tests/lang-boost.test.mjs",
     "test:tokenizer": "node tests/exact-tokenizer.test.mjs",
     "benchmark": "node tests/engine.test.mjs"
   },
